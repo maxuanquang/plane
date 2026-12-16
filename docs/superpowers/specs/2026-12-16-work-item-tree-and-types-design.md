@@ -1,8 +1,8 @@
 # Cây công việc và loại công việc dùng chung trong Plane Community
 
-**Bản 1.0 · 16/12/2026 · Chờ duyệt đặc tả**
+**Bản 1.1 · 16/12/2026 · Đã rà soát trước khi thực hiện**
 
-Phạm vi của tài liệu là trải nghiệm người dùng, thiết kế hệ thống, dữ liệu và xử lý kỹ thuật (TLD). Việc duyệt đặc tả chỉ cho phép chuyển sang lập kế hoạch. Việc thực hiện, hợp nhất mã và phát hành cần được duyệt riêng.
+Phạm vi của tài liệu là trải nghiệm người dùng, thiết kế hệ thống, dữ liệu và xử lý kỹ thuật (TLD). Phạm vi thực hiện gồm lập kế hoạch, phát triển, kiểm thử và phát hành thử nghiệm từ nhánh riêng. Giữ PR mở để duyệt trước khi hợp nhất.
 
 **Đọc nhanh** · [Nghiệp vụ](#nghiep-vu) · [Hệ thống](#he-thong) · [Cơ sở dữ liệu](#du-lieu) · [Thiết kế kỹ thuật](#tld) · [Nghiệm thu](#nghiem-thu)
 
@@ -18,7 +18,7 @@ Mục tiêu là giúp người quản lý nhìn từ kết quả cần đạt xu
 | Workspace Settings → Tính năng → Loại công việc | Quản trị viên quản lý một danh mục chung. Người dùng chọn loại khi tạo việc hoặc bấm biểu tượng trên bảng để đổi.       |
 | Ba loại ban đầu                                 | Mục tiêu, Kế hoạch, Công việc. Chọn sẵn Công việc khi tạo mới. Có thể sửa tên, mô tả, biểu tượng, màu và loại mặc định. |
 
-**Đề xuất cần anh duyệt cùng đặc tả** — Áp dụng cho Bảng của dự án và chế độ xem đã lưu trong cùng dự án. Giữ bảng phẳng để người dùng chuyển lại. Khi lọc, chỉ hiện việc khớp và được phép xem. Việc cũ chưa phân loại giữ nguyên, có biểu tượng trung tính. Chưa hỗ trợ xóa loại hoặc tự động gán lại hàng loạt.
+**Quyết định thiết kế** — Áp dụng cho Bảng của dự án và chế độ xem đã lưu trong cùng dự án. Giữ bảng phẳng để người dùng chuyển lại. Khi lọc, chỉ hiện việc khớp và được phép xem. Việc cũ chưa phân loại giữ nguyên, có biểu tượng trung tính. Chưa hỗ trợ xóa loại hoặc tự động gán lại hàng loạt.
 
 <a name="nghiep-vu"></a>
 
@@ -180,11 +180,11 @@ erDiagram
 
 **Thay đổi đề xuất.** Không thêm bảng hoặc cột. Tạo bằng migration Django hai chỉ mục duy nhất có điều kiện trên `issue_types` và một ràng buộc kiểm tra tự làm cha. Đây là mô tả logic, chưa phải lệnh chạy trên máy chủ.
 
-| Tên dự kiến                 | Điều kiện                                                                                                                                                                              |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `uq_ws_active_type_name`    | Duy nhất theo `(workspace_id, lower(trim(name)))` cho loại thường đang hoạt động, chưa xóa. Chuẩn hóa NFC khi ghi. Dùng cùng phép so sánh của PostgreSQL trong kiểm tra trước khi lưu. |
-| `uq_ws_active_default_type` | Duy nhất theo `workspace_id` cho tập trên khi `is_default=true`. Chỉ mục bảo đảm tối đa một. Dịch vụ khởi tạo và giao dịch đổi mặc định bảo đảm ít nhất một.                           |
-| `ck_issue_not_own_parent`   | `parent_id IS NULL OR parent_id <> id`. Chu trình dài hơn và điều kiện cùng workspace, dự án được kiểm tra trong giao dịch ứng dụng.                                                   |
+| Tên dự kiến                 | Điều kiện                                                                                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uq_ws_active_type_name`    | Duy nhất theo `(workspace_id, lower(normalize(btrim(name), NFC)))` cho loại thường đang hoạt động, chưa xóa. Chuẩn hóa NFC khi ghi. Dùng cùng phép so sánh của PostgreSQL trong kiểm tra trước khi lưu. |
+| `uq_ws_active_default_type` | Duy nhất theo `workspace_id` cho tập trên khi `is_default=true`. Chỉ mục bảo đảm tối đa một. Dịch vụ khởi tạo và giao dịch đổi mặc định bảo đảm ít nhất một.                                            |
+| `ck_issue_not_own_parent`   | `parent_id IS NULL OR parent_id <> id`. Chu trình dài hơn và điều kiện cùng workspace, dự án được kiểm tra trong giao dịch ứng dụng.                                                                    |
 
 Tận dụng chỉ mục hiện có của các khóa ngoại. Chỉ đề xuất chỉ mục bổ sung sau khi đo truy vấn bằng dữ liệu thử. Không thay đổi cách lưu nhãn, lịch sử, quyền hoặc xóa liên đới.
 
@@ -246,7 +246,7 @@ Kết quả khi mở hết là HCNS-14 → HCNS-2 → HCNS-3, dù con đến tr�
 
 **Gán loại.** Lúc tạo việc thông thường qua web, tạo nhanh, chuyển bản nháp thành việc thật hoặc API tích hợp, nếu thiếu loại hoặc gửi NULL thì dùng mặc định của workspace tại thời điểm ghi. Khi sửa, bỏ qua trường nghĩa là giữ nguyên. Không dùng NULL để xóa loại đã có. Chấp nhận NULL không thay đổi trên việc cũ chưa phân loại. Chỉ cho gán loại đang hoạt động, không phải Epic, đúng workspace. Chuẩn hóa tên trường tương thích của API cũ và từ chối hai giá trị mâu thuẫn giữa `type` và `type_id`. Không cho thay đổi khóa ngoại thô để vượt kiểm tra. Không tự gán loại cho dữ liệu nhập lịch sử ngoài các luồng nêu trên.
 
-**Đổi cha.** Dùng giao dịch và khóa dòng dự án làm điểm tuần tự hóa chung cho mọi đường cập nhật quan hệ trong dự án. Đọc lại quan hệ sau khi lấy khóa. Đối chiếu quyền người dùng, dự án, trạng thái hợp lệ và mọi cạnh dự kiến sau khi gán. Duyệt ngược từ cha mới, dừng khi gặp gốc. Từ chối nếu gặp chính việc đang gán hoặc gặp vòng lặp. Bỏ cha bằng NULL được phép. Không kiểm tra loại trong quy tắc cấp. Đổi đồng thời A dưới B và B dưới A chỉ có thể thành công tối đa một yêu cầu. Chỉ ghi hoạt động và phát sự kiện sau khi giao dịch hoàn tất.
+**Đổi cha.** Dùng giao dịch và khóa tư vấn theo dự án làm điểm tuần tự hóa chung cho mọi đường cập nhật quan hệ trong dự án. Đọc lại quan hệ sau khi lấy khóa. Đối chiếu quyền người dùng, dự án, trạng thái hợp lệ và mọi cạnh dự kiến sau khi gán. Duyệt ngược từ cha mới, dừng khi gặp gốc. Từ chối nếu gặp chính việc đang gán hoặc gặp vòng lặp. Bỏ cha bằng NULL được phép. Không kiểm tra loại trong quy tắc cấp. Đổi đồng thời A dưới B và B dưới A chỉ có thể thành công tối đa một yêu cầu. Chỉ ghi hoạt động và phát sự kiện sau khi giao dịch hoàn tất.
 
 ### 5.4. Tiêu chí kiểm chứng kỹ thuật đề xuất
 
@@ -276,6 +276,17 @@ Kết quả khi mở hết là HCNS-14 → HCNS-2 → HCNS-3, dù con đến tr�
 | L07 | Với loại cũ không liên kết dự án hoặc đã liên kết tất cả dự án, nếu thiếu xác nhận phạm vi thì kiểm tra trước chuyển đổi phải dừng mà chưa ghi dữ liệu.                       |
 | T01 | Kiểm tra điều hướng bàn phím, màn hình hẹp, chuyển tab, phản hồi mạng đến sai thứ tự, thay đổi quyền và bộ dữ liệu lớn theo mục 5.                                            |
 
-## 7. Ranh giới phê duyệt
+## 7. Kết luận rà soát phiên bản 1.1
 
-Bản mô phỏng xác nhận bố cục và các thao tác ở mục 1. Các quy tắc chi tiết, phương án kỹ thuật, cách xử lý dữ liệu cũ và mục tiêu hiệu năng là đề xuất để duyệt trong tài liệu này. Người thực hiện có thể chọn tên thành phần nội bộ, kích thước vùng đệm và cách tối ưu truy vấn nếu vẫn đáp ứng hợp đồng, phân quyền và tiêu chí nghiệm thu. Thay đổi phạm vi, cách phân loại dữ liệu đang dùng hoặc quy tắc hiển thị cần được xác nhận lại.
+Các quy tắc sau bổ sung và làm rõ các mục bên trên. Ba lượt rà soát độc lập đối chiếu trải nghiệm, dữ liệu và hiệu năng với bản Community.
+
+- Đặt công tắc cây trước điều kiện trả về khi bảng phẳng trống. Chế độ xem ẩn việc con vẫn mở cây được khi chỉ con khớp bộ lọc. Dùng một vùng cuộn có hàng đệm, không tạo bộ quan sát cho từng dòng. Khi thụt sâu vượt khung, bỏ ghim tên để cuộn ngang. Điều hướng theo ID và cột, không phụ thuộc phần tử hàng xóm đang có trong DOM. Phím của nút và bộ chọn không kích hoạt thao tác trên bảng.
+- Community không có sẵn công cụ sửa hàng loạt đang hoạt động. C03 dùng thao tác riêng **Đổi loại** cho các dòng đang mở được chọn, kể cả ngoài khung nhìn. Tính lại giao của các ID được phép và đang hiện trước khi gửi. Bỏ mốc chọn dải khi dòng bị ẩn. POST `projects/{project_id}/issues/tree/type/` nhận `ids` và `type_id`, tối đa 5.000 ID mỗi giao dịch. Kiểm tra lại quyền từng việc, sai một dòng thì hủy toàn bộ.
+- POST đọc lô là thao tác đọc. Áp quyền đọc như sơ đồ, kiểm tra tư cách thành viên còn hiệu lực của cả workspace và dự án. Dùng cùng tập ID sau lọc để tính số con và cha hiển thị ở mọi lô. Phản hồi mỗi dòng có `visible_parent_id` và `visible_children_count`. Đối chiếu sơ đồ khi nhận, kể cả khi số dòng không đổi. Bỏ phản hồi từ lượt lọc hoặc sửa cũ. Sắp xếp theo số con chỉ đếm cạnh nhìn thấy. Kiểm tra cả hai chiều và khóa phụ ID.
+- Khóa tư vấn giao dịch PostgreSQL theo dự án mà Plane đang dùng khi cấp số thứ tự thay cho một khóa dự án thứ hai. Lấy khóa đó trước khi đọc lại dòng để ghi, sau đó khóa dòng theo ID ổn định. Khi cập nhật thông tin khác phải tránh ghi đè cha hoặc loại đã thay đổi. Ghi lịch sử đổi loại theo ID sau giao dịch thành công. Tên thay đổi không viết lại lịch sử.
+- Chỉ gửi loại đã chọn chủ động. Bản nháp giữ lựa chọn tường minh, kiểm tra lại lúc chuyển thành việc. Nếu chưa chọn thì dùng mặc định khi ghi. Tên loại so sánh theo cùng biểu thức PostgreSQL `lower(normalize(btrim(name), NFC))` ở bước kiểm tra và chỉ mục. Kiểm tra toàn bộ dữ liệu cũ trước lần ghi đầu và kiểm tra lại trong giao dịch. Khởi tạo workspace mới khi ghi, không khởi tạo từ GET.
+- T01 chia thành kiểm tra thuật toán (chu trình không gốc, chuỗi 5.000 nút), truy vấn (100 ID mỗi lô và cha ở ngoài lô), trình duyệt (cuộn tới dòng 5.000, chọn hơn 100 dòng, bàn phím qua ranh giới lô), đồng bộ (đổi cha khi đang tải) và đo hiệu năng theo mục 5.4. Phân biệt dữ liệu thử với dữ liệu thật.
+
+## 8. Phạm vi quyết định
+
+Bản mô phỏng xác nhận bố cục và các thao tác ở mục 1. Các quy tắc chi tiết, phương án kỹ thuật, cách xử lý dữ liệu cũ và mục tiêu hiệu năng được xác định trong tài liệu này. Người thực hiện có thể chọn tên thành phần nội bộ, kích thước vùng đệm và cách tối ưu truy vấn nếu vẫn đáp ứng hợp đồng, phân quyền và tiêu chí nghiệm thu. Thay đổi phạm vi, cách phân loại dữ liệu đang dùng hoặc quy tắc hiển thị cần được xác nhận lại.
