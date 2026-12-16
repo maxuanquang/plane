@@ -209,7 +209,9 @@ export const TreeView = observer(function TreeView(props: Props) {
       await updateIssue?.(project, id, data);
       refresh();
     } catch (e) {
+      // Legacy issue services sometimes discard HTTP status. Revalidate the visible set on failure.
       source.fail(e);
+      refresh();
     }
   };
   const width = 450 + Math.max(0, level - 1) * step;

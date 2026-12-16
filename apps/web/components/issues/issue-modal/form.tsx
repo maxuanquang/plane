@@ -250,7 +250,6 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
           project_id: getValues<"project_id">("project_id"),
           id: data.id,
           description_html: formData.description_html ?? "<p></p>",
-          type_id: getValues<"type_id">("type_id"),
         };
 
     // this condition helps to move the issues from draft to project issues

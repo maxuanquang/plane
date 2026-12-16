@@ -308,3 +308,81 @@ def test_invalid_legacy_name(workspace):
     IssueType.objects.filter(id=workspace.issue_types.first().pk).update(name="  ")
     with pytest.raises(RuntimeError, match="invalid name"):
         migration.preflight(apps, None)
+
+
+def test_integration_guest_parent(sample, create_user, workspace):
+    from types import SimpleNamespace
+    from plane.api.serializers.issue import IssueSerializer
+
+    project, parent, child, _ = sample
+    Issue.objects.filter(id=parent.id).update(created_by=UserFactory())
+    ProjectMember.objects.filter(project=project).update(role=5)
+    WorkspaceMember.objects.filter(workspace=workspace).update(role=5)
+    for expand in [[], ["parent"]]:
+        result = IssueSerializer(child, expand=expand, context={"request": SimpleNamespace(user=create_user)}).data
+        assert str(parent.pk) not in str(result)
+
+
+def test_tree_sort_links(sample, session_client):
+    from plane.db.models import IssueLink
+
+    project, a, b, url = sample
+    Issue.objects.filter(pk=b.pk).update(parent=None)
+    IssueLink.objects.create(issue=a, project=project, url="https://example.org")
+    for order, first in [("link_count", b), ("-link_count", a)]:
+        rows = session_client.get(url + "tree/?order_by=" + order).json()["nodes"]
+        assert rows[0]["id"] == str(first.pk)
+    for key in ["attachment_count", "estimate_point__key", "issue_cycle__cycle__name"]:
+        for prefix in ["", "-"]:
+            assert session_client.get(url + "tree/?order_by=" + prefix + key).status_code == 200
+
+
+@pytest.mark.django_db(transaction=True)
+def test_default_locked_until_insert(sample, workspace, session_client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from django.db import transaction, connections, OperationalError
+    from plane.db.models import Workspace
+    from plane.utils import issue_tree
+    from plane.db.models import DraftIssue
+
+    project, _, _, _ = sample
+    draft = DraftIssue(name="Draft", project=project, workspace=workspace)
+    draft.save(created_by_id=workspace.owner_id)
+    original = issue_tree.default_type
+
+    def competing_change():
+        try:
+            with transaction.atomic():
+                Workspace.objects.select_for_update(nowait=True).get(pk=workspace.pk)
+                return False
+        except OperationalError as e:
+            return getattr(e.__cause__, "sqlstate", None) == "55P03"
+        finally:
+            connections.close_all()
+
+    def checked(pk):
+        default = original(pk)
+        with ThreadPoolExecutor(1) as pool:
+            assert pool.submit(competing_change).result(timeout=5)
+        return default
+
+    monkeypatch.setattr(issue_tree, "default_type", checked)
+    response = session_client.post(
+        f"/api/workspaces/{workspace.slug}/draft-to-issue/{draft.pk}/", {"name": "Published"}, format="json"
+    )
+    assert response.status_code == 201
+
+
+def test_loss_of_membership_before_insert(sample, session_client, monkeypatch):
+    from plane.utils import issue_tree
+
+    project, _, _, url = sample
+    original = issue_tree.lock_project
+
+    def revoke(pk):
+        original(pk)
+        ProjectMember.objects.filter(project_id=pk).update(is_active=False)
+
+    monkeypatch.setattr(issue_tree, "lock_project", revoke)
+    assert session_client.post(url, {"name": "Should fail"}, format="json").status_code == 403
+    assert not Issue.objects.filter(name="Should fail").exists()

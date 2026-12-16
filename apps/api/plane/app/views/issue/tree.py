@@ -5,6 +5,8 @@
 from collections import Counter
 
 from django.db import transaction
+from django.db.models import Min, Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.gzip import gzip_page
@@ -47,9 +49,25 @@ class IssueTreeViewSet(IssueViewSet):
             qs = qs.filter(name__icontains=params["search"])
         order = params.get("order_by", "-created_at")
         if ordered and order not in ("sub_issues_count", "-sub_issues_count"):
-            qs, key = order_issue_queryset(qs, order)
-            if order in ("state__group", "-state__group"):
-                key = "state_order"
+            field = order.removeprefix("-")
+            direction = "-" if order.startswith("-") else ""
+            if field in ("link_count", "attachment_count"):
+                qs = self.apply_annotations(qs).annotate(sort_count=Coalesce(field, 0))
+                key = direction + "sort_count"
+            elif field == "estimate_point__key":
+                key = order
+            elif field == "issue_cycle__cycle__name":
+                qs = qs.annotate(
+                    cycle_name=Min(
+                        "issue_cycle__cycle__name",
+                        filter=Q(issue_cycle__deleted_at=None, issue_cycle__cycle__deleted_at=None),
+                    )
+                )
+                key = direction + "cycle_name"
+            else:
+                qs, key = order_issue_queryset(qs, order)
+                if order in ("state__group", "-state__group"):
+                    key = "state_order"
             qs = qs.order_by(key, "id")
         else:
             qs = qs.order_by("id")

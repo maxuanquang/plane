@@ -322,6 +322,15 @@ class IssueSerializer(BaseSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        if instance.parent_id and ("parent" in data or "parent_id" in data):
+            from crum import get_current_user
+            from plane.app.permissions import issue_hidden_from_guest_user
+
+            actor = getattr(self.context.get("request"), "user", None) or get_current_user()
+            if actor and issue_hidden_from_guest_user(actor.id, instance.project_id, instance.parent_id):
+                for field in ("parent", "parent_id"):
+                    if field in data:
+                        data[field] = None
         if "assignees" in self.fields:
             if "assignees" in self.expand:
                 from .user import UserLiteSerializer

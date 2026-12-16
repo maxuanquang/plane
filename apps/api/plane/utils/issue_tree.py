@@ -9,7 +9,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from plane.db.models import Issue, IssueActivity, Project
+from plane.db.models import Issue, IssueActivity, Project, Workspace
 from plane.utils.uuid import convert_uuid_to_integer
 from plane.utils.work_item_types import active_types, default_type
 
@@ -104,7 +104,13 @@ def safe_create(create):
         if parent:
             validate_parent(project_id, [], parent.pk)
         if not validated_data.get("type") and not validated_data.get("is_draft"):
-            validated_data["type"] = default_type(serializer.context["workspace_id"])
+            workspace_id = serializer.context["workspace_id"]
+            # Serialize default selection with save_type until the insert commits.
+            Workspace.objects.select_for_update(no_key=True).only("id").get(pk=workspace_id)
+            validated_data["type"] = default_type(workspace_id)
+        actor = get_current_user()
+        if actor and not serializer.context.get("allow_triage_state"):
+            require_project_writer(project_id, actor)
         return create(serializer, validated_data)
 
     return wrapped
