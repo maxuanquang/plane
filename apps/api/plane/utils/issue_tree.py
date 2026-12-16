@@ -20,7 +20,7 @@ def lock_project(project_id):
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [convert_uuid_to_integer(project_id)])
 
 
-def require_project_writer(project_id, actor):
+def require_project_writer(project_id, actor, *, project_scoped=False):
     from plane.app.permissions import ROLE
     from plane.db.models import ProjectMember, WorkspaceMember
     from rest_framework.exceptions import PermissionDenied
@@ -30,6 +30,8 @@ def require_project_writer(project_id, actor):
     membership = ProjectMember.objects.filter(project_id=project_id, member=actor, is_active=True).first()
     if not membership:
         raise PermissionDenied()
+    if project_scoped and membership.role in (ROLE.ADMIN.value, ROLE.MEMBER.value):
+        return
     workspace = WorkspaceMember.objects.filter(
         workspace_id=membership.workspace_id, member=actor, is_active=True
     ).first()
@@ -110,7 +112,9 @@ def safe_create(create):
             validated_data["type"] = default_type(workspace_id)
         actor = get_current_user()
         if actor and not serializer.context.get("allow_triage_state"):
-            require_project_writer(project_id, actor)
+            require_project_writer(
+                project_id, actor, project_scoped=getattr(serializer, "project_scoped_create", False)
+            )
         return create(serializer, validated_data)
 
     return wrapped

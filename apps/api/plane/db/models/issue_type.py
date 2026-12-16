@@ -31,7 +31,7 @@ class IssueType(BaseModel):
         constraints = [
             models.UniqueConstraint(
                 "workspace",
-                Lower(models.Func(Trim("name"),function="NORMALIZE")),
+                Lower(models.Func(Trim("name"), function="NORMALIZE")),
                 condition=Q(deleted_at__isnull=True, is_active=True, is_epic=False),
                 name="uq_ws_active_type_name",
             ),

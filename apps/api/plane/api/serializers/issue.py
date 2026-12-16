@@ -53,6 +53,9 @@ class IssueSerializer(BaseSerializer):
     processing.
     """
 
+    # ProjectEntityPermission accepts project-scoped integration accounts.
+    project_scoped_create = True
+
     assignees = serializers.ListField(
         child=serializers.PrimaryKeyRelatedField(queryset=User.objects.values_list("id", flat=True)),
         write_only=True,
