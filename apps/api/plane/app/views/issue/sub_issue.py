@@ -7,6 +7,9 @@ import json
 
 # Django imports
 from django.utils import timezone
+from django.db import transaction
+from rest_framework import serializers
+from plane.utils.issue_tree import lock_project, validate_parent
 from django.db.models import OuterRef, F, Value, UUIDField, Subquery, Count, IntegerField
 from django.utils.decorators import method_decorator
 from django.views.decorators.gzip import gzip_page
@@ -56,9 +59,7 @@ class SubIssuesEndpoint(BaseAPIView):
         # in it, so an unscoped filter leaks sub-issue metadata across projects in the
         # same workspace.
         sub_issues = (
-            Issue.issue_objects.filter(
-                parent_id=issue_id, workspace__slug=slug, project_id=project_id
-            )
+            Issue.issue_objects.filter(parent_id=issue_id, workspace__slug=slug, project_id=project_id)
             .annotate(
                 cycle_id=Subquery(
                     CycleIssue.objects.filter(issue=OuterRef("id"), deleted_at__isnull=True).values("cycle_id")[:1]
@@ -185,6 +186,7 @@ class SubIssuesEndpoint(BaseAPIView):
                 "sequence_id",
                 "project_id",
                 "parent_id",
+                "type_id",
                 "cycle_id",
                 "module_ids",
                 "label_ids",
@@ -235,13 +237,13 @@ class SubIssuesEndpoint(BaseAPIView):
         )
 
     # Assign multiple sub issues
+    @transaction.atomic
     def post(self, request, slug, project_id, issue_id):
+        lock_project(project_id)
         # SECURITY: bind the parent issue to the URL workspace + project. A bare
         # pk lookup let any project member re-parent issues under a parent in a
         # different project/workspace.
-        parent_issue = Issue.issue_objects.filter(
-            pk=issue_id, workspace__slug=slug, project_id=project_id
-        ).first()
+        parent_issue = Issue.issue_objects.filter(pk=issue_id, workspace__slug=slug, project_id=project_id).first()
         if parent_issue is None:
             return Response(
                 {"error": "Parent issue not found"},
@@ -256,10 +258,14 @@ class SubIssuesEndpoint(BaseAPIView):
             )
 
         # Scope to workspace + project to prevent cross-project/cross-tenant IDOR
-        sub_issues = Issue.issue_objects.filter(
-            id__in=sub_issue_ids, workspace__slug=slug, project_id=project_id
-        )
+        sub_issues = Issue.issue_objects.filter(id__in=sub_issue_ids, workspace__slug=slug, project_id=project_id)
 
+        ids = serializers.ListField(child=serializers.UUIDField()).run_validation(sub_issue_ids)
+        if not sub_issues:
+            return Response({"sub_issues": [], "state_distribution": {}})
+        if len(sub_issues) != len(set(ids)):
+            return Response({"error": "Invalid sub-issues"}, status=400)
+        validate_parent(project_id, ids, parent_issue.id)
         for sub_issue in sub_issues:
             sub_issue.parent = parent_issue
 
@@ -276,20 +282,20 @@ class SubIssuesEndpoint(BaseAPIView):
         ).annotate(state_group=F("state__group"))
 
         # Track the issue
-        _ = [
-            issue_activity.delay(
-                type="issue.activity.updated",
-                requested_data=json.dumps({"parent": str(issue_id)}),
-                actor_id=str(request.user.id),
-                issue_id=sub_issue_id,
-                project_id=str(project_id),
-                current_instance=json.dumps({"parent": sub_issue_id}),
-                epoch=int(timezone.now().timestamp()),
-                notification=True,
-                origin=base_host(request=request, is_app=True),
+        for sub_issue_id in scoped_sub_issue_ids:
+            transaction.on_commit(
+                lambda sub_issue_id=sub_issue_id: issue_activity.delay(
+                    type="issue.activity.updated",
+                    requested_data=json.dumps({"parent": str(issue_id)}),
+                    actor_id=str(request.user.id),
+                    issue_id=sub_issue_id,
+                    project_id=str(project_id),
+                    current_instance=json.dumps({"parent": sub_issue_id}),
+                    epoch=int(timezone.now().timestamp()),
+                    notification=True,
+                    origin=base_host(request=request, is_app=True),
+                )
             )
-            for sub_issue_id in scoped_sub_issue_ids
-        ]
 
         # create's a dict with state group name with their respective issue id's
         result = defaultdict(list)

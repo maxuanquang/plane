@@ -4,6 +4,7 @@
 
 # Django imports
 from django.utils import timezone
+from plane.utils.issue_tree import validate_choice
 
 # Third Party imports
 from rest_framework import serializers
@@ -11,6 +12,7 @@ from rest_framework import serializers
 # Module imports
 from .base import BaseSerializer
 from plane.db.models import (
+    IssueType,
     User,
     Issue,
     Label,
@@ -34,6 +36,9 @@ from plane.app.permissions import ROLE
 
 class DraftIssueCreateSerializer(BaseSerializer):
     # ids
+    type_id = serializers.PrimaryKeyRelatedField(
+        source="type", queryset=IssueType.objects.all(), required=False, allow_null=True
+    )
     state_id = serializers.PrimaryKeyRelatedField(
         source="state", queryset=State.objects.all(), required=False, allow_null=True
     )
@@ -55,6 +60,8 @@ class DraftIssueCreateSerializer(BaseSerializer):
         model = DraftIssue
         fields = "__all__"
         read_only_fields = [
+            "type",
+            "parent",
             "workspace",
             # Set only from the membership-checked project_id at create.
             "project",
@@ -73,6 +80,7 @@ class DraftIssueCreateSerializer(BaseSerializer):
         return data
 
     def validate(self, attrs):
+        validate_choice(self, attrs)
         if (
             attrs.get("start_date", None) is not None
             and attrs.get("target_date", None) is not None

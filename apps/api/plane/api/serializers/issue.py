@@ -4,6 +4,7 @@
 
 # Django imports
 from django.utils import timezone
+from plane.utils.issue_tree import safe_create, safe_update, validate_choice
 from lxml import html
 from django.db import IntegrityError
 
@@ -81,6 +82,7 @@ class IssueSerializer(BaseSerializer):
             "deleted_at",
             "archived_at",
             "sequence_id",
+            "type",
         ]
         exclude = ["description_json", "description_stripped"]
 
@@ -92,6 +94,7 @@ class IssueSerializer(BaseSerializer):
         return fields
 
     def validate(self, data):
+        validate_choice(self, data)
         if (
             data.get("start_date", None) is not None
             and data.get("target_date", None) is not None
@@ -181,6 +184,7 @@ class IssueSerializer(BaseSerializer):
 
         return data
 
+    @safe_create
     def create(self, validated_data):
         assignees = validated_data.pop("assignees", None)
         labels = validated_data.pop("labels", None)
@@ -190,11 +194,6 @@ class IssueSerializer(BaseSerializer):
         default_assignee_id = self.context["default_assignee_id"]
 
         issue_type = validated_data.pop("type", None)
-
-        if not issue_type:
-            # Get default issue type
-            issue_type = IssueType.objects.filter(project_issue_types__project_id=project_id, is_default=True).first()
-            issue_type = issue_type
 
         issue = Issue.objects.create(**validated_data, project_id=project_id, type=issue_type)
 
@@ -264,6 +263,7 @@ class IssueSerializer(BaseSerializer):
 
         return issue
 
+    @safe_update
     def update(self, instance, validated_data):
         assignees = validated_data.pop("assignees", None)
         labels = validated_data.pop("labels", None)

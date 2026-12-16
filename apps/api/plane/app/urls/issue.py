@@ -4,6 +4,7 @@
 
 from django.urls import path
 
+from plane.app.views.issue.tree import IssueTreeViewSet
 from plane.app.views.issue.types import WorkItemTypesEndpoint, WorkItemTypeEndpoint
 from plane.app.views import (
     BulkCreateIssueLabelsEndpoint,
@@ -34,7 +35,11 @@ from plane.app.views import (
     IssueDetailIdentifierEndpoint,
 )
 
+tree = "workspaces/<str:slug>/projects/<uuid:project_id>/issues/tree/"
 urlpatterns = [
+    path(tree, IssueTreeViewSet.as_view({"get": "tree"}), name="work-item-tree"),
+    path(tree + "rows/", IssueTreeViewSet.as_view({"post": "rows"}), name="work-item-tree-rows"),
+    path(tree + "type/", IssueTreeViewSet.as_view({"post": "set_type"}), name="work-item-tree-type"),
     path("workspaces/<str:slug>/work-item-types/", WorkItemTypesEndpoint.as_view(), name="work-item-types"),
     path("workspaces/<str:slug>/work-item-types/<uuid:pk>/", WorkItemTypeEndpoint.as_view(), name="work-item-type"),
     path(

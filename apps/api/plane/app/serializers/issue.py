@@ -4,6 +4,7 @@
 
 # Django imports
 from django.utils import timezone
+from plane.utils.issue_tree import safe_create, safe_update, validate_choice
 from django.core.validators import URLValidator
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
@@ -20,6 +21,7 @@ from .state import StateLiteSerializer
 from .project import ProjectLiteSerializer
 from .workspace import WorkspaceLiteSerializer
 from plane.db.models import (
+    IssueType,
     User,
     Issue,
     IssueActivity,
@@ -83,6 +85,9 @@ class IssueProjectLiteSerializer(BaseSerializer):
 ## Find a better approach to save manytomany?
 class IssueCreateSerializer(BaseSerializer):
     # ids
+    type_id = serializers.PrimaryKeyRelatedField(
+        source="type", queryset=IssueType.objects.all(), required=False, allow_null=True
+    )
     state_id = serializers.PrimaryKeyRelatedField(
         source="state", queryset=State.all_state_objects.all(), required=False, allow_null=True
     )
@@ -120,6 +125,7 @@ class IssueCreateSerializer(BaseSerializer):
             # (e.g. {"state": null} undoing the triage state the intake view forces)
             "state",
             "parent",
+            "type",
         ]
 
     def get_fields(self):
@@ -138,6 +144,7 @@ class IssueCreateSerializer(BaseSerializer):
         return data
 
     def validate(self, attrs):
+        validate_choice(self, attrs)
         allow_triage = self.context.get("allow_triage_state", False)
         state_manager = State.triage_objects if allow_triage else State.objects
 
@@ -212,6 +219,7 @@ class IssueCreateSerializer(BaseSerializer):
 
         return attrs
 
+    @safe_create
     def create(self, validated_data):
         assignees = validated_data.pop("assignee_ids", None)
         labels = validated_data.pop("label_ids", None)
@@ -289,6 +297,7 @@ class IssueCreateSerializer(BaseSerializer):
 
         return issue
 
+    @safe_update
     def update(self, instance, validated_data):
         assignees = validated_data.pop("assignee_ids", None)
         labels = validated_data.pop("label_ids", None)
@@ -821,6 +830,7 @@ class IssueSerializer(DynamicBaseSerializer):
             "sequence_id",
             "project_id",
             "parent_id",
+            "type_id",
             "cycle_id",
             "module_ids",
             "label_ids",
@@ -878,6 +888,7 @@ class IssueListDetailSerializer(serializers.Serializer):
             "sequence_id": instance.sequence_id,
             "project_id": instance.project_id,
             "parent_id": instance.parent_id,
+            "type_id": instance.type_id,
             "created_at": instance.created_at,
             "updated_at": instance.updated_at,
             "created_by": instance.created_by_id,
@@ -957,6 +968,18 @@ class IssueLiteSerializer(DynamicBaseSerializer):
 
 
 class IssueDetailSerializer(IssueSerializer):
+    def to_representation(self, instance):
+        from crum import get_current_user
+        from plane.app.permissions import issue_hidden_from_guest_user
+
+        result = super().to_representation(instance)
+        actor = get_current_user()
+        if actor and result.get("parent_id") and issue_hidden_from_guest_user(
+            actor.id, instance.project_id, instance.parent_id
+        ):
+            result["parent_id"] = None
+        return result
+
     description_html = serializers.CharField()
     is_subscribed = serializers.BooleanField(read_only=True)
     is_intake = serializers.BooleanField(read_only=True)
