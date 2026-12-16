@@ -40,3 +40,9 @@ Máy chủ dùng 5 truy vấn cho sơ đồ, 6 cho một lô dòng trong mẫu �
 Bản chạy thử dùng tài nguyên tĩnh đã dựng và ảnh API cục bộ dựa trên môi trường v1.5.2. Giữ quy ước đổi tên tệp tài nguyên theo cấu hình trình duyệt đã có. Không thay đổi tunnel, chính sách truy cập hay ứng dụng khác. Chỉ áp dụng migration sau khi so khớp bản sao. Không tự phân loại công việc cũ.
 
 Khi cần quay lại, ngừng ghi, sao lưu phần phát sinh, khôi phục cấu hình Compose cũ và chạy lại các dịch vụ Plane chịu ảnh hưởng. Bản cũ đã có cột loại và cha. Có thể giữ dữ liệu mới khi quay lại mã cũ. Chỉ khôi phục toàn bộ cơ sở dữ liệu từ bản sao trước cập nhật sau khi đã bảo toàn và đối chiếu các thay đổi phát sinh. Không tự động ghi đè dữ liệu.
+
+## Sau phát hành
+
+Ngày 16/12/2026, bản dùng thử Ubuntu đã chuyển sang mã ứng dụng `3ffcacc`. Tệp tĩnh được gắn vào máy chủ web hiện có. API, worker và beat-worker dùng cùng bản mã. Trong khi Gunicorn khởi động lại, điểm kiểm tra API tạm trả 502, sau đó trả 200. Cả 12 dịch vụ đều chạy. Hai địa chỉ giao diện và tệp manifest khớp với bản dựng qua proxy nội bộ. Hai địa chỉ bên ngoài trả 302 đến Cloudflare Access khi chưa đăng nhập.
+
+Kiểm tra bằng APIClient trong container ở chế độ đọc xác nhận danh mục, sơ đồ và các dòng mẫu. Mã kiểm tra của tập ID, liên kết cha và loại cũ khớp trước và sau. Số bản ghi lịch sử và thành viên giữ nguyên. Đã xóa cơ sở dữ liệu kiểm thử tạm trên máy chủ, giữ bản sao lưu và cấu hình cũ. Chưa đăng nhập qua Cloudflare bằng tài khoản người dùng trong lần kiểm chứng này.
