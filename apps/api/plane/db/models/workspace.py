@@ -9,7 +9,7 @@ from typing import Optional, Any
 # Django imports
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 # Module imports
 from .base import BaseModel
@@ -152,6 +152,15 @@ class Workspace(BaseModel):
         if self.logo:
             return self.logo
         return None
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            return super().save(*args, **kwargs)
+        from plane.utils.work_item_types import ensure_types
+
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            ensure_types(self)
 
     def delete(self, using: Optional[str] = None, soft: bool = True, *args: Any, **kwargs: Any):
         """

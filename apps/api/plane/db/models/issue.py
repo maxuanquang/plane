@@ -175,6 +175,9 @@ class Issue(ChangeTrackerMixin, ProjectBaseModel):
         verbose_name = "Issue"
         verbose_name_plural = "Issues"
         db_table = "issues"
+        constraints = [
+            models.CheckConstraint(condition=~Q(parent_id=models.F("id")), name="ck_issue_not_own_parent"),
+        ]
         ordering = ("-created_at",)
 
     def save(self, *args, **kwargs):

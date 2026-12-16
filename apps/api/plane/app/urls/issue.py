@@ -4,6 +4,7 @@
 
 from django.urls import path
 
+from plane.app.views.issue.types import WorkItemTypesEndpoint, WorkItemTypeEndpoint
 from plane.app.views import (
     BulkCreateIssueLabelsEndpoint,
     BulkDeleteIssuesEndpoint,
@@ -34,6 +35,8 @@ from plane.app.views import (
 )
 
 urlpatterns = [
+    path("workspaces/<str:slug>/work-item-types/", WorkItemTypesEndpoint.as_view(), name="work-item-types"),
+    path("workspaces/<str:slug>/work-item-types/<uuid:pk>/", WorkItemTypeEndpoint.as_view(), name="work-item-type"),
     path(
         "workspaces/<str:slug>/projects/<uuid:project_id>/issues/list/",
         IssueListEndpoint.as_view(),
