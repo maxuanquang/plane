@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "树形视图",
+    "flat": "平铺表格",
+    "level": "层级",
+    "expand": "全部展开",
+    "collapse": "全部折叠",
+    "plus": "多显示一层",
+    "minus": "隐藏一层",
+    "unclassified": "未分类",
+    "icon": "图标",
+    "color": "颜色",
+    "shared": "此工作区中的所有项目共用。",
+    "example": "示例",
+    "view": "在项目中查看",
+    "select_all": "全选",
+    "refresh": "请刷新以查看更改。",
+    "empty": "没有匹配的工作项"
+  },
   "work_item_types": {
     "label": "工作项类型",
     "label_lowercase": "工作项类型",

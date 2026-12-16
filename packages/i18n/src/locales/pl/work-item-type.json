@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Drzewo",
+    "flat": "Płaska tabela",
+    "level": "Poziom",
+    "expand": "Rozwiń wszystko",
+    "collapse": "Zwiń wszystko",
+    "plus": "Pokaż kolejny poziom",
+    "minus": "Ukryj jeden poziom",
+    "unclassified": "Bez typu",
+    "icon": "Ikona",
+    "color": "Kolor",
+    "shared": "Wspólne dla wszystkich projektów w tym obszarze roboczym.",
+    "example": "Przykład",
+    "view": "Zobacz w projekcie",
+    "select_all": "Zaznacz wszystko",
+    "refresh": "Odśwież, aby zobaczyć zmiany.",
+    "empty": "Brak pasujących zadań"
+  },
   "work_item_types": {
     "label": "Typy Elementów Pracy",
     "label_lowercase": "typy elementów pracy",

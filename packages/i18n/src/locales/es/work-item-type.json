@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Árbol",
+    "flat": "Tabla plana",
+    "level": "Nivel",
+    "expand": "Expandir todo",
+    "collapse": "Contraer todo",
+    "plus": "Mostrar otro nivel",
+    "minus": "Ocultar un nivel",
+    "unclassified": "Sin clasificar",
+    "icon": "Icono",
+    "color": "Color",
+    "shared": "Se comparte entre todos los proyectos del espacio de trabajo.",
+    "example": "Ejemplo",
+    "view": "Ver en el proyecto",
+    "select_all": "Seleccionar todo",
+    "refresh": "Recarga para ver los cambios.",
+    "empty": "No hay elementos coincidentes"
+  },
   "work_item_types": {
     "label": "Tipos de elementos de trabajo",
     "label_lowercase": "tipos de elementos de trabajo",

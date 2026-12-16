@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Baum",
+    "flat": "Flache Tabelle",
+    "level": "Ebene",
+    "expand": "Alle ausklappen",
+    "collapse": "Alle einklappen",
+    "plus": "Weitere Ebene anzeigen",
+    "minus": "Eine Ebene ausblenden",
+    "unclassified": "Ohne Typ",
+    "icon": "Symbol",
+    "color": "Farbe",
+    "shared": "Für alle Projekte in diesem Arbeitsbereich verfügbar.",
+    "example": "Beispiel",
+    "view": "Im Projekt anzeigen",
+    "select_all": "Alle auswählen",
+    "refresh": "Neu laden, um Änderungen zu sehen.",
+    "empty": "Keine passenden Aufgaben"
+  },
   "work_item_types": {
     "label": "Arbeitsaufgabentypen",
     "label_lowercase": "arbeitsaufgabentypen",

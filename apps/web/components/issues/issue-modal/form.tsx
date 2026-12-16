@@ -7,6 +7,8 @@
  * See the LICENSE file for details.
  */
 
+import { TypePicker } from "@/components/issues/work-item-types/picker";
+import { selectedType } from "@/components/issues/work-item-types/catalog";
 import React, { useState, useRef, useEffect } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -154,6 +156,14 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
   } = methods;
 
   const projectId = watch("project_id");
+  const slug = workspaceSlug?.toString() ?? "";
+  const choice = useRef<{ workspace: string; id: string } | undefined>(undefined);
+  useEffect(() => {
+    if (choice.current && choice.current.workspace !== slug) {
+      choice.current = undefined;
+      setValue("type_id", null);
+    }
+  }, [slug, setValue]);
 
   const isDisabled = isSubmitting || isApplyingTemplate;
 
@@ -168,7 +178,10 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
         reset({ ...DEFAULT_WORK_ITEM_FORM_VALUES, project_id: projectId });
         editorRef.current?.clearEditor();
       } else {
-        reset(getUpdateFormDataForReset(projectId, getValues()));
+        reset({
+          ...getUpdateFormDataForReset(projectId, getValues()),
+          type_id: selectedType(slug, choice.current) ?? getValues("type_id"),
+        });
       }
     }
     if (projectId && routeProjectId !== projectId) fetchCycles(workspaceSlug?.toString(), projectId);
@@ -368,6 +381,17 @@ export const IssueFormRoot = observer(function IssueFormRoot(props: IssueFormPro
               </DialogHeading>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-x-1">
+                  <TypePicker
+                    slug={slug}
+                    implicit={!data?.id || isDraft}
+                    value={watch("type_id")}
+                    disabled={isDisabled}
+                    onChange={(id) => {
+                      choice.current = { workspace: slug, id };
+                      setValue("type_id", id, { shouldDirty: true });
+                      handleFormChange();
+                    }}
+                  />
                   <IssueProjectSelect
                     control={control}
                     disabled={!!data?.id || !!data?.sourceIssueId || isProjectSelectionDisabled}

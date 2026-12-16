@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Ağaç",
+    "flat": "Düz tablo",
+    "level": "Seviye",
+    "expand": "Tümünü genişlet",
+    "collapse": "Tümünü daralt",
+    "plus": "Bir seviye daha göster",
+    "minus": "Bir seviyeyi gizle",
+    "unclassified": "Türsüz",
+    "icon": "Simge",
+    "color": "Renk",
+    "shared": "Bu çalışma alanındaki tüm projelerde ortaktır.",
+    "example": "Örnek",
+    "view": "Projede görüntüle",
+    "select_all": "Tümünü seç",
+    "refresh": "Değişiklikleri görmek için yenileyin.",
+    "empty": "Eşleşen iş öğesi yok"
+  },
   "work_item_types": {
     "label": "İş Öğesi Tipleri",
     "label_lowercase": "iş öğesi tipleri",

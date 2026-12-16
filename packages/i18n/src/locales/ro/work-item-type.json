@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Arbore",
+    "flat": "Tabel simplu",
+    "level": "Nivel",
+    "expand": "Extinde tot",
+    "collapse": "Restrânge tot",
+    "plus": "Afișează încă un nivel",
+    "minus": "Ascunde un nivel",
+    "unclassified": "Fără tip",
+    "icon": "Pictogramă",
+    "color": "Culoare",
+    "shared": "Comun tuturor proiectelor din acest spațiu de lucru.",
+    "example": "Exemplu",
+    "view": "Vezi în proiect",
+    "select_all": "Selectează tot",
+    "refresh": "Reîncarcă pentru a vedea modificările.",
+    "empty": "Nicio activitate corespunzătoare"
+  },
   "work_item_types": {
     "label": "Tipuri de Elemente de Lucru",
     "label_lowercase": "tipuri de elemente de lucru",

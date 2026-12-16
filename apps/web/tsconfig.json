@@ -6,6 +6,7 @@
       "package.json": ["./package.json"]
     },
     "strictNullChecks": true,
+    "allowImportingTsExtensions": true,
     "exactOptionalPropertyTypes": false,
     "noUnusedParameters": false,
     "noUnusedLocals": false,

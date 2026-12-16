@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "ツリー",
+    "flat": "フラットな表",
+    "level": "階層",
+    "expand": "すべて展開",
+    "collapse": "すべて折りたたむ",
+    "plus": "もう一階層表示",
+    "minus": "一階層隠す",
+    "unclassified": "未分類",
+    "icon": "アイコン",
+    "color": "色",
+    "shared": "このワークスペースのすべてのプロジェクトで共有されます。",
+    "example": "例",
+    "view": "プロジェクトで表示",
+    "select_all": "すべて選択",
+    "refresh": "再読み込みして変更を表示してください。",
+    "empty": "一致する作業項目がありません"
+  },
   "work_item_types": {
     "label": "作業項目タイプ",
     "label_lowercase": "作業項目タイプ",
