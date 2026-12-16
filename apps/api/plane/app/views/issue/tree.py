@@ -16,7 +16,7 @@ from plane.app.permissions import ROLE, allow_permission, visible_issue_q
 from plane.db.models import Issue, IssueActivity, WorkspaceMember
 from plane.utils.grouper import issue_on_results, issue_queryset_grouper
 from plane.utils.issue_filters import issue_filters
-from plane.utils.issue_tree import lock_project, type_event
+from plane.utils.issue_tree import lock_project, require_project_writer, type_event
 from plane.utils.order_queryset import order_issue_queryset
 from plane.utils.work_item_types import active_types
 from .base import IssueViewSet
@@ -91,6 +91,7 @@ class IssueTreeViewSet(IssueViewSet):
         batch.is_valid(raise_exception=True)
         ids = set(batch.validated_data["ids"])
         lock_project(project_id)
+        require_project_writer(project_id, request.user)
         allowed = self.scoped().filter(id__in=ids).values("id")
         issues = list(
             Issue.objects.filter(pk__in=allowed).select_related("type").order_by("pk").select_for_update(of=("self",))

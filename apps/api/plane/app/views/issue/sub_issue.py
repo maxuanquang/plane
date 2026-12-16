@@ -9,7 +9,7 @@ import json
 from django.utils import timezone
 from django.db import transaction
 from rest_framework import serializers
-from plane.utils.issue_tree import lock_project, validate_parent
+from plane.utils.issue_tree import require_project_writer, lock_project, validate_parent
 from django.db.models import OuterRef, F, Value, UUIDField, Subquery, Count, IntegerField
 from django.utils.decorators import method_decorator
 from django.views.decorators.gzip import gzip_page
@@ -240,6 +240,7 @@ class SubIssuesEndpoint(BaseAPIView):
     @transaction.atomic
     def post(self, request, slug, project_id, issue_id):
         lock_project(project_id)
+        require_project_writer(project_id, request.user)
         # SECURITY: bind the parent issue to the URL workspace + project. A bare
         # pk lookup let any project member re-parent issues under a parent in a
         # different project/workspace.
@@ -266,6 +267,7 @@ class SubIssuesEndpoint(BaseAPIView):
         if len(sub_issues) != len(set(ids)):
             return Response({"error": "Invalid sub-issues"}, status=400)
         validate_parent(project_id, ids, parent_issue.id)
+        previous = {str(row.pk): str(row.parent_id) if row.parent_id else None for row in sub_issues}
         for sub_issue in sub_issues:
             sub_issue.parent = parent_issue
 
@@ -290,7 +292,7 @@ class SubIssuesEndpoint(BaseAPIView):
                     actor_id=str(request.user.id),
                     issue_id=sub_issue_id,
                     project_id=str(project_id),
-                    current_instance=json.dumps({"parent": sub_issue_id}),
+                    current_instance=json.dumps({"parent": previous[sub_issue_id]}),
                     epoch=int(timezone.now().timestamp()),
                     notification=True,
                     origin=base_host(request=request, is_app=True),

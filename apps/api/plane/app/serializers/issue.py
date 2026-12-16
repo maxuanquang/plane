@@ -974,10 +974,14 @@ class IssueDetailSerializer(IssueSerializer):
 
         result = super().to_representation(instance)
         actor = get_current_user()
-        if actor and result.get("parent_id") and issue_hidden_from_guest_user(
-            actor.id, instance.project_id, instance.parent_id
+        if (
+            actor
+            and instance.parent_id
+            and issue_hidden_from_guest_user(actor.id, instance.project_id, instance.parent_id)
         ):
-            result["parent_id"] = None
+            result.pop("parent", None)
+            if "parent_id" in result:
+                result["parent_id"] = None
         return result
 
     description_html = serializers.CharField()

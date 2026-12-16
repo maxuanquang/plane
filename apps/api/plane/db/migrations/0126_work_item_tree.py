@@ -24,14 +24,46 @@ def preflight(apps, schema_editor):
     if schema_editor:
         # Keep the reviewed set stable until all constraints and seeds are in place.
         schema_editor.execute("LOCK TABLE issue_types, workspaces IN SHARE ROW EXCLUSIVE MODE")
+    normal = django.db.models.functions.text.Lower(
+        models.Func(django.db.models.functions.text.Trim("name"), function="NORMALIZE")
+    )
+    seen, defaults = set(), set()
+    for workspace, name, default in types.annotate(normalized=normal).values_list(
+        "workspace_id", "normalized", "is_default"
+    ):
+        if not name.strip() or len(name) > 40:
+            raise RuntimeError(f"Resolve invalid name in workspace {workspace}")
+        if (workspace, name) in seen or (default and workspace in defaults):
+            raise RuntimeError(f"Resolve duplicate names or defaults in workspace {workspace}")
+        seen.add((workspace, name))
+        if default:
+            defaults.add(workspace)
+    links = (
+        apps.get_model("db", "ProjectIssueType")
+        ._base_manager.filter(deleted_at=None, issue_type_id__in=types)
+        .order_by("id")
+    )
+    if links.exclude(project__workspace_id=models.F("issue_type__workspace_id")).exists():
+        raise RuntimeError("Resolve cross-workspace project type links")
     legacy = list(types.order_by("id").values_list("workspace_id", "id", "updated_at"))
-    digest = hashlib.sha256(repr(legacy).encode()).hexdigest()
+    visibility = list(links.values_list("project_id", "issue_type_id"))
+    digest = hashlib.sha256(repr((legacy, visibility)).encode()).hexdigest()
     if legacy and os.getenv("PLANE_CONFIRMED_TYPE_DIGEST") != digest:
         raise RuntimeError(
             "Review legacy workspace type visibility before sharing with all projects and guests. "
             f"After checking the {len(legacy)} records, set PLANE_CONFIRMED_TYPE_DIGEST={digest}."
         )
     issues = apps.get_model("db", "Issue")._base_manager
+    edges = dict(issues.filter(parent__isnull=False).values_list("id", "parent_id"))
+    seen = set()
+    for node in edges:
+        path = set()
+        while node in edges and node not in seen:
+            if node in path:
+                raise RuntimeError(f"Resolve hierarchy cycle containing {node}")
+            path.add(node)
+            node = edges[node]
+        seen.update(path)
     if issues.filter(parent_id=models.F("id")).exists():
         raise RuntimeError("Resolve self-parenting before installing the hierarchy")
     if issues.filter(type__isnull=False).exclude(type__workspace_id=models.F("workspace_id")).exists():
@@ -49,8 +81,12 @@ def seed(apps, schema_editor):
         if types.filter(is_default=True).exists():
             continue
         if (
-            types.annotate(normalized=models.Func(django.db.models.functions.text.Trim("name"), function="NORMALIZE"))
-            .filter(normalized__iexact="Công việc")
+            types.annotate(
+                normalized=django.db.models.functions.text.Lower(
+                    models.Func(django.db.models.functions.text.Trim("name"), function="NORMALIZE")
+                )
+            )
+            .filter(normalized="công việc")
             .update(is_default=True)
         ):
             continue

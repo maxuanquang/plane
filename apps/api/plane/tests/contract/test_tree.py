@@ -106,6 +106,9 @@ def test_guest(sample, session_client, create_user, workspace):
     detail = session_client.get(f"{url}{child.id}/")
     assert detail.status_code == 200
     assert detail.json().get("parent_id") is None
+    expanded = session_client.get(f"{url}{child.id}/?expand=parent")
+    assert expanded.status_code == 200
+    assert str(parent.pk) not in expanded.content.decode()
     assert session_client.post(tree + "type/", {}, format="json").status_code == 403
     WorkspaceMember.objects.filter(workspace=workspace).update(is_active=False)
     assert session_client.get(tree).status_code == 403
@@ -216,3 +219,79 @@ def test_concurrent_changes(sample, workspace, create_user):
     ]
     assert race(*edits) == [200, 200]
     assert workspace.issue_types.filter(is_default=True).count() == 1
+
+
+def test_recheck_write_after_lock(sample, session_client, workspace, monkeypatch):
+    from plane.app.views.issue import tree
+
+    project, parent, child, url = sample
+    original = tree.lock_project
+
+    def demote(pk):
+        original(pk)
+        ProjectMember.objects.filter(project=project).update(role=5)
+        WorkspaceMember.objects.filter(workspace=workspace).update(role=5)
+
+    monkeypatch.setattr(tree, "lock_project", demote)
+    result = session_client.post(
+        url + "tree/type/", {"ids": [str(child.pk)], "type_id": str(workspace.issue_types.first().id)}, format="json"
+    )
+    assert result.status_code == 403
+    child.refresh_from_db()
+    assert not child.type_id
+
+
+def test_archived_parent_and_legacy_cycle(sample, session_client):
+    from django.utils.timezone import now
+
+    project, parent, child, url = sample
+    target = Issue.objects.create(project=project, name="Old", archived_at=now().date())
+    assert session_client.patch(f"{url}{child.id}/", {"parent_id": str(target.pk)}, format="json").status_code == 400
+    Issue.objects.filter(pk=parent.pk).update(parent=child)
+    assert session_client.post(url, {"name": "Loop", "parent_id": str(parent.pk)}, format="json").status_code == 400
+
+
+def test_parent_history(sample, session_client, monkeypatch, django_capture_on_commit_callbacks):
+    import json
+    from plane.app.views.issue import sub_issue
+
+    project, parent, child, url = sample
+    root = Issue.objects.create(project=project, name="New")
+    events = {}
+
+    def record(**kw):
+        events[kw["issue_id"]] = json.loads(kw["current_instance"])["parent"]
+
+    monkeypatch.setattr(sub_issue.issue_activity, "delay", record)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = session_client.post(
+            f"{url}{root.pk}/sub-issues/", {"sub_issue_ids": [str(child.pk), str(parent.pk)]}, format="json"
+        )
+        assert response.status_code == 200
+    assert events == {str(child.pk): str(parent.pk), str(parent.pk): None}
+
+
+def test_archive_preserves_concurrent_type(sample, session_client, monkeypatch, workspace):
+    project, parent, child, url = sample
+    kind = workspace.issue_types.first()
+    State.objects.filter(project=project).update(group="completed")
+    original = Issue.save
+
+    def changed(issue, *args, **kwargs):
+        Issue.objects.filter(pk=issue.id).update(type=kind)
+        return original(issue, *args, **kwargs)
+
+    monkeypatch.setattr(Issue, "save", changed)
+    assert session_client.post(f"{url}{child.pk}/archive/").status_code == 200
+    child.refresh_from_db()
+    assert child.type_id == kind.pk
+
+
+def test_invalid_legacy_name(workspace):
+    from importlib import import_module
+    from django.apps import apps
+
+    migration = import_module("plane.db.migrations.0126_work_item_tree")
+    IssueType.objects.filter(id=workspace.issue_types.first().pk).update(name="  ")
+    with pytest.raises(RuntimeError, match="invalid name"):
+        migration.preflight(apps, None)

@@ -20,9 +20,30 @@ def lock_project(project_id):
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [convert_uuid_to_integer(project_id)])
 
 
+def require_project_writer(project_id, actor):
+    from plane.app.permissions import ROLE
+    from plane.db.models import ProjectMember, WorkspaceMember
+    from rest_framework.exceptions import PermissionDenied
+
+    if not actor or not actor.is_authenticated:
+        raise PermissionDenied()
+    membership = ProjectMember.objects.filter(project_id=project_id, member=actor, is_active=True).first()
+    if not membership:
+        raise PermissionDenied()
+    workspace = WorkspaceMember.objects.filter(
+        workspace_id=membership.workspace_id, member=actor, is_active=True
+    ).first()
+    if not workspace or (
+        membership.role not in (ROLE.ADMIN.value, ROLE.MEMBER.value) and workspace.role != ROLE.ADMIN.value
+    ):
+        raise PermissionDenied()
+
+
 def validate_parent(project_id, issue_ids, parent_id):
     if not parent_id:
         return
+    if not Issue.issue_objects.filter(pk=parent_id, project_id=project_id).exists():
+        raise serializers.ValidationError({"parent_id": "invalid_parent"})
     visited = set(issue_ids)
     parents = dict(Issue.objects.filter(project_id=project_id).values_list("id", "parent_id"))
     while parent_id:
@@ -80,8 +101,8 @@ def safe_create(create):
         project_id = serializer.context["project_id"]
         lock_project(project_id)
         parent = validated_data.get("parent")
-        if parent and not Issue.issue_objects.filter(project_id=project_id, id=parent.id).exists():
-            raise serializers.ValidationError({"parent_id": "invalid_parent"})
+        if parent:
+            validate_parent(project_id, [], parent.pk)
         if not validated_data.get("type") and not validated_data.get("is_draft"):
             validated_data["type"] = default_type(serializer.context["workspace_id"])
         return create(serializer, validated_data)
@@ -96,6 +117,9 @@ def safe_update(update):
         lock_project(instance.project_id)
         # A stale serializer instance can otherwise overwrite a concurrent edit of another field.
         instance = Issue.objects.select_for_update().get(id=instance.id, project_id=instance.project_id)
+        actor = get_current_user()
+        if actor and ("parent" in validated_data or "type" in validated_data):
+            require_project_writer(instance.project_id, actor)
         if validated_data.get("parent"):
             validate_parent(instance.project_id, [instance.pk], validated_data["parent"].pk)
         event = None
