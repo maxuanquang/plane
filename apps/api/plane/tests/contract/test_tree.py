@@ -109,6 +109,19 @@ def test_guest(sample, session_client, create_user, workspace):
     expanded = session_client.get(f"{url}{child.id}/?expand=parent")
     assert expanded.status_code == 200
     assert str(parent.pk) not in expanded.content.decode()
+    for endpoint in [
+        url,
+        url + "list/?issues=" + str(child.pk),
+        url + "list/?issues=" + str(child.pk) + "&expand=parent",
+        url.replace("/issues/", "/v2/issues/"),
+    ]:
+        listed = session_client.get(endpoint)
+        assert listed.status_code == 200
+        assert str(parent.pk) not in listed.content.decode()
+    forbidden = session_client.patch(
+        f"{url}{child.pk}/", {"type_id": str(workspace.issue_types.first().pk)}, format="json"
+    )
+    assert forbidden.status_code == 403
     assert session_client.post(tree + "type/", {}, format="json").status_code == 403
     WorkspaceMember.objects.filter(workspace=workspace).update(is_active=False)
     assert session_client.get(tree).status_code == 403
