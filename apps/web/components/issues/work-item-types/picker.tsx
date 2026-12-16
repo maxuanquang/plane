@@ -159,6 +159,8 @@ export const TypePicker = observer(function TypePicker({
       {open && (
         <div
           ref={popup}
+          role="group"
+          aria-label={t("work_item_types.label")}
           popover="auto"
           className="shadow-lg fixed inset-auto m-0 max-h-[45vh] w-56 max-w-[95vw] overflow-auto rounded-lg border border-subtle bg-surface-1 p-1 text-13 text-primary"
           onKeyDown={(e) => {

@@ -5,6 +5,7 @@
  */
 
 import { observer } from "mobx-react";
+import { useTreeCount } from "@/components/issues/issue-layouts/spreadsheet/tree-count";
 import { useParams } from "next/navigation";
 // icons
 // plane imports
@@ -54,7 +55,7 @@ export const IssuesHeader = observer(function IssuesHeader() {
     SPACE_BASE_PATH;
   const publishedURL = `${SPACE_APP_URL}/issues/${currentProjectDetails?.anchor}`;
 
-  const issuesCount = getGroupIssueCount(undefined, undefined, false);
+  const issuesCount = useTreeCount() ?? getGroupIssueCount(undefined, undefined, false);
   const canUserCreateIssue = allowPermissions(
     [EUserPermissions.ADMIN, EUserPermissions.MEMBER],
     EUserPermissionsLevel.PROJECT

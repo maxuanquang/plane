@@ -6,6 +6,7 @@
 
 import { useCallback, useRef } from "react";
 import { observer } from "mobx-react";
+import { useTreeCount } from "@/components/issues/issue-layouts/spreadsheet/tree-count";
 import { useParams } from "next/navigation";
 
 // plane imports
@@ -117,7 +118,7 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
   );
 
   const viewDetails = viewId ? getViewById(viewId.toString()) : null;
-  const workItemsCount = getGroupIssueCount(undefined, undefined, false);
+  const workItemsCount = useTreeCount() ?? getGroupIssueCount(undefined, undefined, false);
   const publishLink = getPublishViewLink(viewDetails?.anchor);
 
   const canUserCreateIssue = allowPermissions(
