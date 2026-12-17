@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 from datetime import datetime, timedelta
+from functools import partial
 from uuid import UUID, uuid4
 
 from django.core.exceptions import ValidationError
@@ -16,6 +17,7 @@ from .audit import audit_event
 from .config import SSOConfig
 from .errors import SSOError
 from .locks import LockKeys, lock_rows
+from .mail import legacy_mail_enabled
 from .memberships import accept_membership, grant_project_membership, invalidate_membership_on_commit
 from .models import CloseReason, Identity, Invitation
 from .scopes import Scope, project_members, project_role_allowed, workspace_members
@@ -170,11 +172,10 @@ class InvitationService:
         self._require_actor(actor)
         scope.require_admin(actor.user_id)
         now = timezone.now()
-        invitees = dict(
-            self._eligible()
-            .filter(pk__in=invitee_ids, normalized_email__in=batch)
-            .values_list("normalized_email", "pk")
-        )
+        invitees = {
+            identity.normalized_email: identity
+            for identity in self._eligible().filter(pk__in=invitee_ids, normalized_email__in=batch)
+        }
         if invitees.keys() != batch.keys() or len(invitees) != len(invitee_ids):
             raise SSOError("LINK_REQUIRED", 409)
         user_ids = {identity.pk: identity.user_id for identity in discovered}
@@ -191,8 +192,8 @@ class InvitationService:
                 .filter(member_id__in=user_ids.values(), is_active=True)
                 .values_list("member_id", flat=True)
             )
-            for email, invitee_id in invitees.items():
-                workspace_role = workspace_roles.get(user_ids[invitee_id])
+            for email, invitee in invitees.items():
+                workspace_role = workspace_roles.get(invitee.user_id)
                 if workspace_role is None or not project_role_allowed(workspace_role, batch[email]):
                     raise SSOError("INVITE_UNAVAILABLE", 409)
         if existing or pending.filter(expires_at__gt=now).exists():
@@ -204,7 +205,7 @@ class InvitationService:
             Invitation(
                 **scope.invitation_keys(),
                 inviter_id=actor.pk,
-                invitee_id=invitees[email],
+                invitee_id=invitees[email].pk,
                 role=role,
                 created_at=now,
                 expires_at=now + INVITATION_LIFETIME,
@@ -214,6 +215,15 @@ class InvitationService:
         _invitations().bulk_create(invitations)
         for invitation in invitations:
             self._audit(actor, invitation, "invitation_issue", "created")
+        if not legacy_mail_enabled():
+            from .tasks import enqueue_invitation
+
+            versions = {identity.pk: identity.session_version for identity in invitees.values()}
+            for invitation in invitations:
+                transaction.on_commit(
+                    partial(enqueue_invitation, str(invitation.pk), versions[invitation.invitee_id]),
+                    using=DEFAULT_DB_ALIAS,
+                )
         return invitations
 
     def visible(self, actor: Identity, scope: Scope | None) -> QuerySet[Invitation]:

@@ -18,6 +18,7 @@ from django.db import models
 from django.db.models.functions import Cast, Concat
 
 # Module imports
+from plane.company_sso.mail import legacy_mail_enabled
 from plane.app.permissions.base import visible_issue_q
 from plane.db.models import Issue
 from plane.license.utils.instance_value import get_email_configuration
@@ -52,6 +53,9 @@ MODULE_ID = "issue_module__module_id"
 
 def send_export_email(email, slug, csv_buffer, rows):
     """Helper function to send export email."""
+    if not legacy_mail_enabled():
+        return
+
     subject = "Your Export is ready"
     html_content = render_to_string("emails/exports/analytics.html", {})
     text_content = generate_plain_text_from_html(html_content)
