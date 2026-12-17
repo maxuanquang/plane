@@ -481,8 +481,11 @@ class ProjectMemberPreferenceEndpoint(BaseAPIView):
         serializer = ProjectMemberPreferenceSerializer(project_member, {"preferences": request.data}, partial=True)
 
         if serializer.is_valid():
+            if not lifecycle.required():
+                serializer.save()
+                return Response({"preferences": serializer.data["preferences"]}, status=status.HTTP_200_OK)
             if not ProjectMember.objects.filter(pk=project_member.pk, is_active=True).update(
-                preferences=serializer.validated_data["preferences"]
+                preferences=serializer.validated_data["preferences"], updated_at=timezone.now(), updated_by=request.user
             ):
                 return Response(status=status.HTTP_403_FORBIDDEN)
 

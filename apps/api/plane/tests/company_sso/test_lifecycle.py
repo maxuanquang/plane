@@ -19,8 +19,6 @@ from plane.company_sso.models import Identity
 from plane.db.models import WorkspaceMember, ProjectMember, Project
 from .test_accept import issue
 
-pytest_plugins = ["plane.tests.company_sso.test_accept"]
-
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
@@ -218,3 +216,50 @@ def test_project_admin_demotion(manager, accounts, project_scope, service):
         )
     invitation.refresh_from_db()
     assert invitation.closed_at is not None
+
+
+@pytest.mark.parametrize("action", ["update", "partial_update"])
+def test_workspace_write_rechecks_admin_after_permission_check(action, scope, accounts):
+    from plane.app.views.workspace.base import WorkSpaceViewSet
+
+    request = request_for(accounts[0], name="Disallowed", slug=scope.slug)
+    request.method = "PUT" if action == "update" else "PATCH"
+    view = WorkSpaceViewSet()
+    view.kwargs = {"slug": scope.slug}
+    view.request = request
+    view.check_permissions(request)
+    WorkspaceMember.objects.filter(workspace_id=scope.workspace_id, member=accounts[0].user).update(role=15)
+    assert getattr(view, action)(request, slug=scope.slug).status_code == 403
+
+
+@pytest.mark.parametrize("mode", ["off", "required"])
+@pytest.mark.parametrize("endpoint", ["workspace", "project", "preferences"])
+def test_settings_audit(settings, accounts, project_scope, mode, endpoint):
+    from crum import impersonate
+    from plane.app.views.project.base import ProjectUserViewsEndpoint
+    from plane.app.views.project.member import ProjectMemberPreferenceEndpoint
+    from plane.company_sso.config import SSOConfig
+
+    if mode == "off":
+        settings.SSO_CONFIG = SSOConfig(mode=mode)
+    scope = project_scope
+    actor = accounts[0]
+    if endpoint == "workspace":
+        member = WorkspaceMember.objects.get(workspace_id=scope.workspace_id, member=actor.user)
+    else:
+        member = ProjectMember.objects.get(project_id=scope.project_id, member=actor.user)
+    before = member.updated_at
+    with impersonate(actor.user):
+        request = request_for(actor, view_props={"key": 1})
+        if endpoint == "workspace":
+            response = WorkspaceMemberUserViewsEndpoint().post(request, slug=scope.slug)
+        elif endpoint == "project":
+            response = ProjectUserViewsEndpoint().post(request, slug=scope.slug, project_id=scope.project_id)
+        else:
+            response = ProjectMemberPreferenceEndpoint().patch(
+                request, slug=scope.slug, project_id=scope.project_id, member_id=actor.user_id
+            )
+    assert response.status_code in (200, 204)
+    member.refresh_from_db()
+    assert member.updated_by_id == actor.user_id
+    assert member.updated_at > before

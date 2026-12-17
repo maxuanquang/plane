@@ -3,6 +3,8 @@
 # See the LICENSE file for details.
 
 import json
+from dataclasses import replace
+from uuid import uuid4
 
 import jwt
 import pytest
@@ -10,6 +12,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from django.test import Client
 from jwt.algorithms import RSAAlgorithm
 
+from plane.company_sso.invitations import InvitationService
+from plane.company_sso.models import Identity
+from plane.company_sso.scopes import Scope
+from plane.db.models import User, WorkspaceMember, Project, ProjectMember
 from plane.company_sso.access import AccessVerifier
 from plane.company_sso.config import SSOConfig
 
@@ -114,3 +120,38 @@ def signed(private_keys, clock, env):
 @pytest.fixture
 def csrf_client():
     return Client(enforce_csrf_checks=True)
+
+
+@pytest.fixture
+def service(env):
+    return InvitationService(SSOConfig.from_env(env))
+
+
+@pytest.fixture
+def accounts(service):
+    return [
+        Identity.objects.create(
+            user=User.objects.create(username=name, email=f"{name}@corp.example"),
+            tenant_id=service.config.entra_tenant_id,
+            object_id=uuid4(),
+        )
+        for name in ("admin", "a")
+    ]
+
+
+@pytest.fixture
+def scope(workspace, accounts):
+    WorkspaceMember.objects.update_or_create(workspace=workspace, member=accounts[0].user, defaults={"role": 20})
+    return Scope(workspace_id=workspace.pk, slug=workspace.slug)
+
+
+@pytest.fixture
+def invite(service, accounts, scope):
+    return service.issue(accounts[0], scope, [{"email": " A@corp.example ", "role": 15}])[0]
+
+
+@pytest.fixture
+def project_scope(accounts, scope, workspace):
+    project = Project.objects.create(name="Project", identifier="EX", workspace=workspace)
+    ProjectMember.objects.update_or_create(project=project, member=accounts[0].user, defaults={"role": 20})
+    return replace(scope, project_id=project.pk)

@@ -155,10 +155,12 @@ class WorkSpaceViewSet(BaseViewSet):
     def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
+    # DRF's partial_update calls self.update(partial=True). Both verbs
+    # therefore recheck the administrator once under the same workspace lock.
     @lifecycle.membership_write("workspace")
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
-    def partial_update(self, request, *args, **kwargs):
-        return super().partial_update(request, *args, **kwargs)
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
 
     def remove_last_workspace_ids_from_user_settings(self, id: uuid.UUID) -> None:
         """

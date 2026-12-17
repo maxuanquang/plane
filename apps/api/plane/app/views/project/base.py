@@ -502,7 +502,13 @@ class ProjectUserViewsEndpoint(BaseAPIView):
 
         fields = ("view_props", "default_props", "preferences", "sort_order")
         updates = {key: request.data[key] for key in fields if key in request.data}
-        if updates and not ProjectMember.objects.filter(pk=project_member.pk, is_active=True).update(**updates):
+        if not lifecycle.required():
+            for key, value in updates.items():
+                setattr(project_member, key, value)
+            project_member.save()
+        elif updates and not ProjectMember.objects.filter(pk=project_member.pk, is_active=True).update(
+            **updates, updated_at=timezone.now(), updated_by=request.user
+        ):
             return Response(status=status.HTTP_403_FORBIDDEN)
 
         return Response(status=status.HTTP_204_NO_CONTENT)

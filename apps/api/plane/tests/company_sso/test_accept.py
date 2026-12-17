@@ -3,60 +3,22 @@
 # See the LICENSE file for details.
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from threading import Barrier
-from uuid import uuid4
 
 import pytest
 from django.db import connections, transaction
 
-from plane.company_sso.config import SSOConfig
 from plane.company_sso.errors import SSOError
 from plane.company_sso.invitations import InvitationService
-from plane.company_sso.models import CloseReason, Identity
+from plane.company_sso.models import CloseReason
 from plane.company_sso.scopes import Scope
-from plane.db.models import Project, ProjectMember, ProjectUserProperty, User, Workspace, WorkspaceMember
+from plane.db.models import ProjectMember, ProjectUserProperty, Workspace, WorkspaceMember
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-@pytest.fixture
-def service(env):
-    return InvitationService(SSOConfig.from_env(env))
-
-
-@pytest.fixture
-def accounts(service):
-    return [
-        Identity.objects.create(
-            user=User.objects.create(username=name, email=f"{name}@corp.example"),
-            tenant_id=service.config.entra_tenant_id,
-            object_id=uuid4(),
-        )
-        for name in ("admin", "a")
-    ]
-
-
-@pytest.fixture
-def scope(workspace, accounts):
-    WorkspaceMember.objects.update_or_create(workspace=workspace, member=accounts[0].user, defaults={"role": 20})
-    return Scope(workspace_id=workspace.pk, slug=workspace.slug)
-
-
 def issue(service, accounts, scope, role=5):
     return service.issue(accounts[0], scope, [{"email": " A@corp.example ", "role": role}])[0]
-
-
-@pytest.fixture
-def invite(service, accounts, scope):
-    return issue(service, accounts, scope, role=15)
-
-
-@pytest.fixture
-def project_scope(accounts, scope, workspace):
-    project = Project.objects.create(name="Project", identifier="EX", workspace=workspace)
-    ProjectMember.objects.update_or_create(project=project, member=accounts[0].user, defaults={"role": 20})
-    return replace(scope, project_id=project.pk)
 
 
 def active_roles(accounts, scope):

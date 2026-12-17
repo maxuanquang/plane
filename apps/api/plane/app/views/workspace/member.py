@@ -236,9 +236,13 @@ class WorkSpaceMemberViewSet(BaseViewSet):
 
 class WorkspaceMemberUserViewsEndpoint(BaseAPIView):
     def post(self, request, slug):
-        if not WorkspaceMember.objects.filter(workspace__slug=slug, member=request.user, is_active=True).update(
-            view_props=request.data.get("view_props", {})
-        ):
+        members = WorkspaceMember.objects.filter(workspace__slug=slug, member=request.user, is_active=True)
+        view_props = request.data.get("view_props", {})
+        if not lifecycle.required():
+            member = members.get()
+            member.view_props = view_props
+            member.save()
+        elif not members.update(view_props=view_props, updated_at=timezone.now(), updated_by=request.user):
             return Response(status=status.HTTP_403_FORBIDDEN)
 
         return Response(status=status.HTTP_204_NO_CONTENT)
