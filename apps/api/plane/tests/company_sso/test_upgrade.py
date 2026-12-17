@@ -34,6 +34,8 @@ def release(settings, service, monkeypatch, env, accounts):
     monkeypatch.setenv("SSO_LIVE_SESSION_COOKIE_NAME", settings.SESSION_COOKIE_NAME)
     monkeypatch.setenv("SSO_MAIL_REVIEW", "required")
     instance = Instance.objects.create(instance_id="test", last_checked_at=timezone.now())
+    accounts[0].user.set_password("example-password")
+    accounts[0].user.save(update_fields=["password"])
     return InstanceAdmin.objects.create(user=accounts[0].user, instance=instance)
 
 
@@ -176,3 +178,9 @@ def test_release_mode_must_be_explicit(env):
     ):
         with pytest.raises(ImproperlyConfigured):
             SSOConfig.from_env(values)
+
+
+@pytest.mark.parametrize("password", ["", "!unusable", "invalid"])
+def test_preflight_requires_password(release, password):
+    User.objects.filter(pk=release.user_id).update(password=password)
+    assert "missing_admin" in preflight("required")

@@ -8,6 +8,7 @@ import os
 from types import SimpleNamespace
 
 from django.conf import settings
+from django.contrib.auth.hashers import identify_hasher
 from django.core.management.base import BaseCommand, CommandError
 from django.db import DEFAULT_DB_ALIAS
 from django.db.models import Count, Exists, F, OuterRef
@@ -83,6 +84,18 @@ def invitation_sets(source):
     return [rows(Invitation).filter(closed_at__isnull=True)]
 
 
+def admin_password_configured(user):
+    # A recognized, usable hash is necessary. Operators must still exercise
+    # the actual admin sign-in flow before admitting traffic.
+    if not user.password or not user.has_usable_password():
+        return False
+    try:
+        identify_hasher(user.password).safe_summary(user.password)
+    except (ValueError, TypeError, AssertionError, IndexError, KeyError):
+        return False
+    return True
+
+
 def findings(expected_mode):
     if expected_mode not in ("off", "required"):
         return {"invalid_mode": 1}
@@ -126,7 +139,8 @@ def findings(expected_mode):
         admins = rows(InstanceAdmin).filter(role=20)
         eligible = InvitationService(config)._eligible().values("user_id")
         errors["unlinked_admins"] = admins.exclude(user_id__in=eligible).count()
-        if not admins.filter(instance=rows(Instance).first(), user_id__in=eligible).exists():
+        candidates = admins.filter(instance=rows(Instance).first(), user_id__in=eligible).select_related("user")
+        if not any(admin_password_configured(admin.user) for admin in candidates):
             errors["missing_admin"] = 1
         membership = rows(WorkspaceMember).filter(
             workspace_id=OuterRef("workspace_id"),
