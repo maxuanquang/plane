@@ -31,8 +31,8 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | Mã mới | 42 | Không nhập tệp bổ sung từ PR #3. Xây các chức năng cần thiết trong mô-đun riêng. Tên đường dẫn có thể trùng theo quy ước của framework. |
 | Tạo lại tệp khóa | 2 | Tạo bằng công cụ của dự án từ đầu vào mới, giữ lịch sử migration và chỉ thay phụ thuộc khi có nhu cầu thực tế. |
 | Bản dịch | 22 | Bắt đầu từ bản dịch PR #1, thêm khóa phục vụ luồng mới và kiểm tra tính nhất quán giữa các ngôn ngữ. |
-| Kiểm soát bắt buộc | 11 | Chứng minh hành vi ở từng điểm dưới đây bằng kiểm thử. Ưu tiên mô-đun riêng, chỉ thay mã CE nếu không có điểm mở rộng phù hợp. |
-| Mã gốc PR #1 | 80 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
+| Kiểm soát bắt buộc | 10 | Chứng minh hành vi ở từng điểm dưới đây bằng kiểm thử. Ưu tiên mô-đun riêng, chỉ thay mã CE nếu không có điểm mở rộng phù hợp. |
+| Mã gốc PR #1 | 81 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
 
 ### Các điểm nối cần đối chiếu sau rà soát
 
@@ -43,11 +43,12 @@ Các số trong bảng trỏ đến mục 6 của [đặc tả](2026-12-17-plane
 | 1.1 | `app/views/workspace/member.py`, `app/views/project/base.py`, `db/management/commands/reactivate_workspace_member.py` | Chỉ ghi cột tùy chọn sau kiểm tra lại quyền. Chặn kích hoạt theo email trong required. |
 | 1.2 | `hocuspocus.ts`, `extensions/database.ts`, `extensions/title-sync.ts` | Không cho cơ chế lưu trễ hoặc tiêu đề bỏ qua bước xác minh từng người gửi. |
 | 1.6 | `app/views/page/live.py`, `controllers/pdf-export.controller.ts` | Tách quyền đọc trang khỏi POST kiểm tra CSRF và quyền xuất PDF. |
-| 1.7 | `bgtasks/webhook_task.py` | Chặn cả lần gửi đầu và thử lại trong required. Không ghi nội dung sự kiện. |
 | 2.2 | `app/views/project/member.py` | Dùng cùng ma trận quyền khi thêm trực tiếp và khi mời. |
 | 2.5 | `license/api/views/admin.py` | Kiểm tra mật khẩu riêng, đúng vai trò và đúng liên kết. |
 
-Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các lớp HTTP của Web và Admin, `use-tree-source.ts`, `app/permissions/base.py`, `utils/issue_tree.py` và `app/views/issue/tree.py` cho 1.6 và 2.3. Ghi nhận riêng các migration mới 0002, 0003, logic chặn và cấp lại email (1.3, 1.4, 2.1). Phần điều phối tab và lỗi kho phiên (1.5, 2.4) thuộc cấu hình Plane của kho App Gateway. Không mang mã runtime PR #3 sang để đáp ứng các yêu cầu trên.
+Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các lớp HTTP của Web và Admin, `use-tree-source.ts`, `app/permissions/base.py`, `utils/issue_tree.py` và `app/views/issue/tree.py` cho 1.6 và 2.3. Ghi nhận riêng migration 0002 và quy tắc khóa, mở lại Identity đã tồn tại, cấp lại email (1.3, 1.4, 2.1). Phần điều phối tab và lỗi kho phiên (1.5, 2.4) thuộc cấu hình Plane của kho App Gateway. Không mang mã runtime PR #3 sang để đáp ứng các yêu cầu trên.
+
+**1.7 · Ngoài phạm vi phát triển.** Giữ `apps/api/plane/bgtasks/webhook_task.py` theo PR #1. Đường dẫn này có trong bảng để đối chiếu lịch sử. Khi tích hợp, không giữ phần sửa riêng cho SSO từ PR #3. Chỉ kiểm tra thủ công cấu hình và tác vụ đang chờ trước khi chuyển.
 
 ### Kiểm tra trước khi duyệt mã
 
@@ -87,7 +88,7 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | M | `apps/api/plane/bgtasks/user_activation_email_task.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/bgtasks/user_deactivation_email_task.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/bgtasks/user_email_update_task.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/bgtasks/webhook_task.py` | Kiểm soát bắt buộc |
+| M | `apps/api/plane/bgtasks/webhook_task.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/bgtasks/workspace_invitation_task.py` | Mã gốc PR #1 |
 | A | `apps/api/plane/company_sso/__init__.py` | Mã mới |
 | A | `apps/api/plane/company_sso/access.py` | Loại khỏi bản mới |
