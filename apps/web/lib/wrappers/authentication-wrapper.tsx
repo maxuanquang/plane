@@ -8,6 +8,8 @@ import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import { useSearchParams, usePathname } from "next/navigation";
 import useSWR from "swr";
+import { Button } from "@makeplane/propel/components/button";
+import { useTranslation } from "@plane/i18n";
 // components
 import { LogoSpinner } from "@/components/common/logo-spinner";
 // helpers
@@ -53,11 +55,15 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
   const { data: currentUserSettings } = useUserSettings();
   const { loader: workspacesLoader, workspaces } = useWorkspace();
 
-  const { isLoading: isUserSWRLoading } = useSWR("USER_INFORMATION", async () => await fetchCurrentUser(), {
-    revalidateOnFocus: false,
-    shouldRetryOnError: false,
-    onError: () => companySession?.resetSession(),
-  });
+  const { t } = useTranslation();
+  const { isLoading: isUserSWRLoading, error: userError } = useSWR(
+    "USER_INFORMATION",
+    async () => await fetchCurrentUser(),
+    {
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+    }
+  );
 
   const isUserOnboard =
     currentUserProfile?.is_onboarded ||
@@ -90,6 +96,21 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
     return redirectionRoute;
   };
 
+  if (companySession && (userError || (!isUserSWRLoading && !isUserLoading && !currentUser?.id))) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4">
+        <p role="alert">{t("something_went_wrong_please_try_again")}</p>
+        <Button
+          variant="primary"
+          size="lg"
+          stretch="auto"
+          label={t("common.retry")}
+          onClick={() => window.location.reload()}
+        />
+      </main>
+    );
+  }
+
   if ((isUserSWRLoading || isUserLoading || workspacesLoader) && !currentUser?.id)
     return (
       <div className="relative flex h-screen w-full items-center justify-center">
@@ -97,7 +118,7 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
       </div>
     );
 
-  if (companySession) return currentUser?.id ? <>{children}</> : null;
+  if (companySession) return <>{children}</>;
 
   if (pageType === EPageTypes.PUBLIC) return <>{children}</>;
 

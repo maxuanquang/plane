@@ -16,7 +16,7 @@ const missing = () => Response.json({ code: "NO_SESSION" }, { status: 401 });
 
 function device() {
   let marker: string | null = null;
-  function tab(...responses: Response[]) {
+  function tab(...responses: (Response | Promise<Response>)[]) {
     const calls: string[] = [];
     let tokens = 0;
     const session = new Session({
@@ -152,7 +152,7 @@ test("Axios adapter handles validateStatus:null, retries GET once, never resends
         status: methods.length === 2 ? 200 : 401,
         statusText: "",
         headers: {},
-        data: '{"code":"SESSION_EXPIRED"}',
+        data: methods.length === 2 ? JSON.stringify({ id: crypto.randomUUID() }) : '{"code":"SESSION_EXPIRED"}',
       };
     }),
   });
@@ -174,3 +174,78 @@ test("Axios adapter drops an already dispatched response on logout", async () =>
   await assert.rejects(client.get("/api/users/me/"), isCancel);
   assert.equal(session.status, "out");
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+for (const verified of [true, false]) {
+  test(
+    "a pre-focus response waits for revalidation and " +
+      (verified ? "applies after success" : "is discarded on missing cookie"),
+    async () => {
+      const recheck = deferred<Response>();
+      const { session, calls } = device()(Response.json(active), recheck.promise);
+      await session.check();
+      const dispatched = deferred<void>();
+      const release = deferred<void>();
+      const client = create({
+        adapter: createSessionAdapter(session, "https://example.test", async (config) => {
+          dispatched.resolve();
+          await release.promise;
+          return { config, status: 200, statusText: "", headers: {}, data: "private" };
+        }),
+      });
+      let applied: boolean | undefined;
+      const request = client.get("/api/profile/").then(
+        () => {
+          applied = true;
+          return true;
+        },
+        () => {
+          applied = false;
+          return false;
+        }
+      );
+      await dispatched.promise;
+      const check = session.check();
+      release.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assert.equal(applied, undefined);
+      assert.equal(session.verifying, true);
+      recheck.resolve(verified ? Response.json(active) : missing());
+      await Promise.all([check, request]);
+      assert.equal(applied, verified);
+      assert.equal(session.verifying, false);
+      assert.equal(session.status, verified ? "ready" : "prompt");
+      assert.deepEqual(calls, ["GET", "GET"]);
+    }
+  );
+}
+
+for (const [status, data] of [
+  [403, { code: "ACCESS_DENIED" }],
+  [503, { id: "11111111-1111-4111-8111-111111111111" }],
+  [200, { id: "bad" }],
+  [200, {}],
+] as const) {
+  test("current user rejects " + status + " " + JSON.stringify(data) + " despite validateStatus:null", async () => {
+    const { session } = device()(Response.json(active));
+    await session.check();
+    const client = create({
+      validateStatus: null,
+      adapter: createSessionAdapter(session, "https://example.test", async (config) => ({
+        config,
+        status,
+        statusText: "",
+        headers: {},
+        data: JSON.stringify(data),
+      })),
+    });
+    await assert.rejects(client.get("/api/users/me/"));
+  });
+}

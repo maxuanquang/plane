@@ -5,7 +5,7 @@
  */
 
 import type { ReactNode } from "react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useSWRConfig } from "swr";
 import { Button } from "@makeplane/propel/components/button";
@@ -48,6 +48,21 @@ export function CompanySession({ children }: { children: ReactNode }) {
   const [session] = useState(enableSSO);
   const pathname = usePathname().replace(/\/$/, "") || "/";
   const status = useSyncExternalStore(session.subscribe, () => session.status);
+  const verifying = useSyncExternalStore(session.subscribe, () => session.verifying);
+  // Cover portals as well as the application shell. Keep editors and their
+  // subscriptions mounted until the server decides whether this session is valid.
+  useLayoutEffect(() => {
+    if (!verifying) return;
+    const body = document.body;
+    const { opacity } = body.style;
+    const { inert } = body;
+    body.style.opacity = "0";
+    body.inert = true;
+    return () => {
+      body.style.opacity = opacity;
+      body.inert = inert;
+    };
+  }, [verifying]);
   const destination = useSyncExternalStore(session.subscribe, () => session.destination);
   const redirect =
     destination &&

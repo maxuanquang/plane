@@ -8,12 +8,12 @@ import type { AxiosAdapter, AxiosResponse } from "axios";
 import axios, { getAdapter, isAxiosError, isCancel } from "axios";
 import type { Session } from "./session.ts";
 
-function expired(response: AxiosResponse) {
+function responseBody(response: AxiosResponse) {
   try {
     const body = typeof response.data === "string" ? JSON.parse(response.data) : response.data;
-    return body?.code === "SESSION_EXPIRED";
+    return body;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -47,18 +47,32 @@ export function createSessionAdapter(
         response = error.response;
         failure = error;
       }
+      // A request may have been dispatched before focus/online triggered another
+      // session check. An unchanged storage marker alone cannot prove continuity.
+      await session.whenChecked();
       session.verify(ticket);
       if (local && /text\/html/i.test(String(response.headers["content-type"] ?? ""))) {
         session.resetSession();
         throw new Error("Invalid session response");
       }
       if (local && response.status === 401) {
-        if (!expired(response)) {
+        if (responseBody(response)?.code !== "SESSION_EXPIRED") {
           session.resetSession();
           throw new Error("Session unavailable");
         }
         await session.expired(ticket, method, retried);
         return dispatch(true);
+      }
+      // currentUser opts out of Axios status validation for the CE sign-in page.
+      if (local && method === "GET" && url.pathname === "/api/users/me/") {
+        const id = responseBody(response)?.id;
+        if (
+          response.status !== 200 ||
+          typeof id !== "string" ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+        ) {
+          throw new Error("Invalid current user response");
+        }
       }
       if (failure) throw failure;
       return response;

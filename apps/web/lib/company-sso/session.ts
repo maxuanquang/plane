@@ -78,6 +78,9 @@ export class Session {
     this.clear();
     this.publish("prompt");
   }
+  get verifying() {
+    return this.status === "ready" && Boolean(this.checking);
+  }
   async whenChecked() {
     await this.checking;
     await this.resuming;
@@ -108,7 +111,7 @@ export class Session {
       credentials: "same-origin",
       cache: "no-store",
       redirect: "error",
-      signal: this.controller.signal,
+      signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(15000)]),
       ...(data
         ? {
             method: "POST",
@@ -191,13 +194,20 @@ export class Session {
     this.sync();
     if (this.status !== "loading" && this.status !== "ready") return Promise.resolve();
     const generation = this.generation;
-    return (this.checking ??= this.inspect(generation, this.revision)
+    if (this.checking) return this.checking;
+    const check = this.inspect(generation, this.revision)
       .catch(() => {
         if (generation === this.generation) this.resetSession();
       })
       .finally(() => {
-        if (generation === this.generation) this.checking = undefined;
-      }));
+        if (generation === this.generation) {
+          this.checking = undefined;
+          this.publish(this.status);
+        }
+      });
+    this.checking = check;
+    if (this.status === "ready") this.publish(this.status);
+    return check;
   };
   async login() {
     this.sync();
@@ -210,7 +220,10 @@ export class Session {
         if (generation === this.generation) this.resetSession();
       })
       .finally(() => {
-        if (generation === this.generation) this.checking = undefined;
+        if (generation === this.generation) {
+          this.checking = undefined;
+          this.publish(this.status);
+        }
       });
     await this.checking;
   }
