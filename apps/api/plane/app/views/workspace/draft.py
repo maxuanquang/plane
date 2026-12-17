@@ -272,8 +272,11 @@ class WorkspaceDraftIssueViewSet(BaseViewSet):
             draft_issue.workspace_id,
         )
 
+        payload = request.data.copy()
+        if draft_issue.type_id and "type_id" not in payload and "type" not in payload:
+            payload["type_id"] = str(draft_issue.type_id)
         serializer = IssueCreateSerializer(
-            data=request.data,
+            data=payload,
             context={
                 "project_id": draft_issue.project_id,
                 "workspace_id": draft_issue.project.workspace_id,

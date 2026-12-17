@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Pohon",
+    "flat": "Tabel datar",
+    "level": "Tingkat",
+    "expand": "Perluas semua",
+    "collapse": "Ciutkan semua",
+    "plus": "Tampilkan satu tingkat lagi",
+    "minus": "Sembunyikan satu tingkat",
+    "unclassified": "Tanpa jenis",
+    "icon": "Ikon",
+    "color": "Warna",
+    "shared": "Digunakan oleh semua proyek di ruang kerja ini.",
+    "example": "Contoh",
+    "view": "Lihat di proyek",
+    "select_all": "Pilih semua",
+    "refresh": "Muat ulang untuk melihat perubahan.",
+    "empty": "Tidak ada pekerjaan yang cocok"
+  },
   "work_item_types": {
     "label": "Tipe Item Kerja",
     "label_lowercase": "tipe item kerja",

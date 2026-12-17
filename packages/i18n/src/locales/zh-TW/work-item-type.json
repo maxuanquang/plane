@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "樹狀檢視",
+    "flat": "平面表格",
+    "level": "層級",
+    "expand": "全部展開",
+    "collapse": "全部收合",
+    "plus": "多顯示一層",
+    "minus": "隱藏一層",
+    "unclassified": "未分類",
+    "icon": "圖示",
+    "color": "顏色",
+    "shared": "此工作區中的所有專案共用。",
+    "example": "範例",
+    "view": "在專案中檢視",
+    "select_all": "全選",
+    "refresh": "請重新整理以查看變更。",
+    "empty": "沒有符合的工作項目"
+  },
   "work_item_types": {
     "label": "工作項目類型",
     "label_lowercase": "工作項目類型",

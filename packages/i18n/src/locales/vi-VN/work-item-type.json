@@ -1,6 +1,24 @@
 {
+  "work_item_tree": {
+    "tree": "Dạng cây",
+    "flat": "Bảng phẳng",
+    "level": "Cấp",
+    "expand": "Mở tất cả",
+    "collapse": "Thu tất cả",
+    "plus": "Mở thêm một cấp",
+    "minus": "Thu bớt một cấp",
+    "unclassified": "Chưa phân loại",
+    "icon": "Biểu tượng",
+    "color": "Màu sắc",
+    "shared": "Mọi dự án trong không gian làm việc này dùng chung danh mục loại công việc.",
+    "example": "Ví dụ",
+    "view": "Xem trong dự án",
+    "select_all": "Chọn tất cả",
+    "refresh": "Tải lại để xem thay đổi.",
+    "empty": "Không có công việc phù hợp"
+  },
   "work_item_types": {
-    "label": "Loại mục công việc",
+    "label": "Loại công việc",
     "label_lowercase": "loại mục công việc",
     "settings": {
       "description": "Tùy chỉnh và thêm thuộc tính riêng của bạn để điều chỉnh theo nhu cầu của nhóm.",

@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "트리",
+    "flat": "일반 표",
+    "level": "단계",
+    "expand": "모두 펼치기",
+    "collapse": "모두 접기",
+    "plus": "한 단계 더 표시",
+    "minus": "한 단계 숨기기",
+    "unclassified": "미분류",
+    "icon": "아이콘",
+    "color": "색상",
+    "shared": "이 작업 공간의 모든 프로젝트에서 공유합니다.",
+    "example": "예시",
+    "view": "프로젝트에서 보기",
+    "select_all": "모두 선택",
+    "refresh": "변경 사항을 보려면 새로고침하세요.",
+    "empty": "일치하는 작업이 없습니다"
+  },
   "work_item_types": {
     "label": "워크 아이템 타입",
     "label_lowercase": "워크 아이템 타입",

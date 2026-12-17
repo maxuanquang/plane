@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Strom",
+    "flat": "Plochá tabuľka",
+    "level": "Úroveň",
+    "expand": "Rozbaliť všetko",
+    "collapse": "Zbaliť všetko",
+    "plus": "Zobraziť ďalšiu úroveň",
+    "minus": "Skryť jednu úroveň",
+    "unclassified": "Bez typu",
+    "icon": "Ikona",
+    "color": "Farba",
+    "shared": "Spoločné pre všetky projekty v pracovnom priestore.",
+    "example": "Príklad",
+    "view": "Zobraziť v projekte",
+    "select_all": "Vybrať všetko",
+    "refresh": "Zmeny zobrazíte obnovením stránky.",
+    "empty": "Žiadne vyhovujúce úlohy"
+  },
   "work_item_types": {
     "label": "Typy pracovných položiek",
     "label_lowercase": "typy pracovných položiek",

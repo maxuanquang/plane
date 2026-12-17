@@ -5,6 +5,7 @@
 # Django imports
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Lower, Trim
 
 # Module imports
 from .project import ProjectBaseModel
@@ -27,6 +28,19 @@ class IssueType(BaseModel):
         verbose_name = "Issue Type"
         verbose_name_plural = "Issue Types"
         db_table = "issue_types"
+        constraints = [
+            models.UniqueConstraint(
+                "workspace",
+                Lower(models.Func(Trim("name"), function="NORMALIZE")),
+                condition=Q(deleted_at__isnull=True, is_active=True, is_epic=False),
+                name="uq_ws_active_type_name",
+            ),
+            models.UniqueConstraint(
+                fields=["workspace"],
+                condition=Q(deleted_at__isnull=True, is_active=True, is_epic=False, is_default=True),
+                name="uq_ws_active_default_type",
+            ),
+        ]
 
     def __str__(self):
         return self.name

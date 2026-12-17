@@ -372,6 +372,9 @@ export const CreateUpdateIssueModalBase = observer(function CreateUpdateIssueMod
       if (!data?.id) response = await handleCreateIssue(payload, is_draft_issue);
       else response = await handleUpdateIssue(payload);
     } finally {
+      if (response && !is_draft_issue && !data?.id) {
+        window.dispatchEvent(new CustomEvent("plane:work-item-created", { detail: response }));
+      }
       if (response != undefined && onSubmit) await onSubmit(response);
     }
   };

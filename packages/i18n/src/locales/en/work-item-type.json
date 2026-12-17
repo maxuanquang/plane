@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Tree",
+    "flat": "Flat table",
+    "level": "Level",
+    "expand": "Expand all",
+    "collapse": "Collapse all",
+    "plus": "Show another level",
+    "minus": "Hide one level",
+    "unclassified": "Unclassified",
+    "icon": "Icon",
+    "color": "Color",
+    "shared": "Shared across all projects in this workspace.",
+    "example": "Example",
+    "view": "View in project",
+    "select_all": "Select all",
+    "refresh": "Reload to see changes.",
+    "empty": "No matching work items"
+  },
   "work_item_types": {
     "label": "Work item Types",
     "label_lowercase": "work item types",

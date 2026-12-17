@@ -1,4 +1,22 @@
 {
+  "work_item_tree": {
+    "tree": "Boomstructuur",
+    "flat": "Platte tabel",
+    "level": "Niveau",
+    "expand": "Alles uitvouwen",
+    "collapse": "Alles invouwen",
+    "plus": "Nog een niveau tonen",
+    "minus": "Een niveau verbergen",
+    "unclassified": "Zonder type",
+    "icon": "Pictogram",
+    "color": "Kleur",
+    "shared": "Gedeeld door alle projecten in deze werkruimte.",
+    "example": "Voorbeeld",
+    "view": "In project bekijken",
+    "select_all": "Alles selecteren",
+    "refresh": "Vernieuw om wijzigingen te zien.",
+    "empty": "Geen overeenkomstige taken"
+  },
   "work_item_types": {
     "label": "Werkitemtypes",
     "label_lowercase": "werkitemtypes",

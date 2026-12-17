@@ -79,6 +79,29 @@ from plane.utils.timezone_converter import user_timezone_converter
 from .. import BaseAPIView, BaseViewSet
 
 
+def redact_guest_parents(rows, user, project_id=None):
+    """Resolve parent visibility once for the page, independent of its filters."""
+
+    def parent(row):
+        return row.get("parent_id") or (row.get("parent") or {}).get("id")
+
+    ids = {str(parent(row)) for row in rows if parent(row)}
+    if not ids:
+        return rows
+    from plane.app.permissions import visible_issue_q
+
+    parents = Issue.objects.filter(pk__in=ids).filter(visible_issue_q(user))
+    if project_id:
+        parents = parents.filter(project_id=project_id)
+    visible = {str(pk) for pk in parents.values_list("pk", flat=True)}
+    for row in rows:
+        if parent(row) and str(parent(row)) not in visible:
+            if "parent_id" in row:
+                row["parent_id"] = None
+            row.pop("parent", None)
+    return rows
+
+
 class IssueListEndpoint(BaseAPIView):
     filter_backends = (ComplexFilterBackend,)
     filterset_class = IssueFilterSet
@@ -187,6 +210,7 @@ class IssueListEndpoint(BaseAPIView):
                 "sequence_id",
                 "project_id",
                 "parent_id",
+                "type_id",
                 "cycle_id",
                 "module_ids",
                 "label_ids",
@@ -204,7 +228,7 @@ class IssueListEndpoint(BaseAPIView):
             )
             datetime_fields = ["created_at", "updated_at"]
             issues = user_timezone_converter(issues, datetime_fields, request.user.user_timezone)
-        return Response(issues, status=status.HTTP_200_OK)
+        return Response(redact_guest_parents(issues, request.user, project_id), status=status.HTTP_200_OK)
 
 
 class IssueViewSet(BaseViewSet):
@@ -322,6 +346,9 @@ class IssueViewSet(BaseViewSet):
             issue_queryset = issue_queryset.filter(created_by=request.user)
             filtered_issue_queryset = filtered_issue_queryset.filter(created_by=request.user)
 
+        def project_rows(**kwargs):
+            return redact_guest_parents(issue_on_results(**kwargs), request.user, project_id)
+
         if group_by:
             if sub_group_by:
                 if group_by == sub_group_by:
@@ -337,7 +364,7 @@ class IssueViewSet(BaseViewSet):
                         order_by=order_by_param,
                         queryset=issue_queryset,
                         total_count_queryset=filtered_issue_queryset,
-                        on_results=lambda issues: issue_on_results(
+                        on_results=lambda issues: project_rows(
                             group_by=group_by, issues=issues, sub_group_by=sub_group_by
                         ),
                         paginator_cls=SubGroupedOffsetPaginator,
@@ -373,9 +400,7 @@ class IssueViewSet(BaseViewSet):
                     order_by=order_by_param,
                     queryset=issue_queryset,
                     total_count_queryset=filtered_issue_queryset,
-                    on_results=lambda issues: issue_on_results(
-                        group_by=group_by, issues=issues, sub_group_by=sub_group_by
-                    ),
+                    on_results=lambda issues: project_rows(group_by=group_by, issues=issues, sub_group_by=sub_group_by),
                     paginator_cls=GroupedOffsetPaginator,
                     group_by_fields=issue_group_values(
                         field=group_by,
@@ -400,7 +425,7 @@ class IssueViewSet(BaseViewSet):
                 request=request,
                 queryset=issue_queryset,
                 total_count_queryset=filtered_issue_queryset,
-                on_results=lambda issues: issue_on_results(group_by=group_by, issues=issues, sub_group_by=sub_group_by),
+                on_results=lambda issues: project_rows(group_by=group_by, issues=issues, sub_group_by=sub_group_by),
             )
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
@@ -452,6 +477,7 @@ class IssueViewSet(BaseViewSet):
                     "sequence_id",
                     "project_id",
                     "parent_id",
+                    "type_id",
                     "cycle_id",
                     "module_ids",
                     "label_ids",
@@ -888,6 +914,7 @@ class IssuePaginatedViewSet(BaseViewSet):
             "sequence_id",
             "project_id",
             "parent_id",
+            "type_id",
             "cycle_id",
             "created_at",
             "updated_at",
@@ -970,8 +997,10 @@ class IssuePaginatedViewSet(BaseViewSet):
             base_queryset=base_queryset,
             queryset=queryset,
             cursor=cursor,
-            on_result=lambda results: self.process_paginated_result(
-                required_fields, results, request.user.user_timezone
+            on_result=lambda results: redact_guest_parents(
+                self.process_paginated_result(required_fields, results, request.user.user_timezone),
+                request.user,
+                project_id,
             ),
         )
 
@@ -1089,9 +1118,9 @@ class IssueDetailEndpoint(BaseAPIView):
             order_by=order_by_param,
             queryset=issue,
             total_count_queryset=total_issue_queryset,
-            on_results=lambda issue: IssueListDetailSerializer(
-                issue, many=True, fields=self.fields, expand=self.expand
-            ).data,
+            on_results=lambda issue: redact_guest_parents(
+                IssueListDetailSerializer(issue, many=True, fields=self.fields, expand=self.expand).data, request.user
+            ),
         )
 
 
