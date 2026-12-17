@@ -18,21 +18,22 @@ from .scopes import Scope, project_members, workspace_members
 
 
 def _activate(members, existing, role: int, **keys) -> None:
+    if members.model is ProjectMember and (existing is None or not existing.is_active):
+        # Match Plane's project grant behavior and preserve existing settings.
+        properties = ProjectUserProperty.objects.using(DEFAULT_DB_ALIAS).filter(
+            workspace_id=keys["workspace_id"], user_id=keys["member_id"]
+        )
+        sort_order = properties.aggregate(first=Min("sort_order"))["first"]
+        properties.get_or_create(
+            project_id=keys["project_id"],
+            defaults={
+                "workspace_id": keys["workspace_id"],
+                "user_id": keys["member_id"],
+                "sort_order": sort_order - 10000 if sort_order is not None else 65535,
+            },
+        )
     if existing is None:
         if members.model is ProjectMember:
-            # Match Plane's project grant behavior and preserve existing settings.
-            properties = ProjectUserProperty.objects.using(DEFAULT_DB_ALIAS).filter(
-                workspace_id=keys["workspace_id"], user_id=keys["member_id"]
-            )
-            sort_order = properties.aggregate(first=Min("sort_order"))["first"]
-            properties.get_or_create(
-                project_id=keys["project_id"],
-                defaults={
-                    "workspace_id": keys["workspace_id"],
-                    "user_id": keys["member_id"],
-                    "sort_order": sort_order - 10000 if sort_order is not None else 65535,
-                },
-            )
             members.bulk_create([ProjectMember(role=role, **keys)])
         else:
             members.create(role=role, **keys)

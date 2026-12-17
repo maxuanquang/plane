@@ -226,3 +226,51 @@ def test_cache_is_invalidated_after_commit(service, accounts, scope, invite, mon
         service.accept(accounts[1], invite.pk, invite.revision)
         assert observed == []
     assert observed == [(scope, [15])]
+
+
+@pytest.mark.parametrize("grant", ["invitation", "direct"])
+@pytest.mark.parametrize("settings", ["missing", "deleted", "active"])
+def test_project_reactivation_ensures_settings(service, accounts, project_scope, grant, settings):
+    workspace = WorkspaceMember.objects.create(
+        workspace_id=project_scope.workspace_id, member=accounts[1].user, role=15
+    )
+    membership = ProjectMember.objects.create(
+        project_id=project_scope.project_id, member=accounts[1].user, role=15, is_active=False
+    )
+    properties = ProjectUserProperty.objects.filter(project_id=project_scope.project_id, user=accounts[1].user)
+    saved_id = properties.get().pk
+    properties.update(sort_order=123)
+    if settings != "active":
+        properties.delete(soft=settings == "deleted")
+
+    if grant == "invitation":
+        invitation = issue(service, accounts, project_scope, role=5)
+        service.accept(accounts[1], invitation.pk, invitation.revision)
+    else:
+        service.grant_project(accounts[0], accounts[1], project_scope, 5)
+
+    membership.refresh_from_db()
+    assert (membership.is_active, membership.role) == (True, 5)
+    workspace.refresh_from_db()
+    assert (workspace.is_active, workspace.role) == (True, 15)
+    current = properties.get()
+    if settings == "active":
+        assert (current.pk, current.sort_order) == (saved_id, 123)
+    else:
+        assert current.pk != saved_id
+
+
+def test_project_acceptance_rechecks_changed_workspace_role(service, accounts, project_scope):
+    workspace = WorkspaceMember.objects.create(
+        workspace_id=project_scope.workspace_id, member=accounts[1].user, role=15
+    )
+    invitation = issue(service, accounts, project_scope, role=20)
+    workspace.role = 5
+    workspace.save(update_fields=["role", "updated_at"])
+
+    with pytest.raises(SSOError, match="INVITE_UNAVAILABLE"):
+        service.accept(accounts[1], invitation.pk, invitation.revision)
+
+    assert not ProjectMember.objects.filter(project_id=project_scope.project_id, member=accounts[1].user).exists()
+    invitation.refresh_from_db()
+    assert invitation.closed_at is None
