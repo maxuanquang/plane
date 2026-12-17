@@ -11,6 +11,7 @@ read replicas or the primary database based on HTTP method and view configuratio
 import logging
 from typing import Callable, Optional
 
+from django.conf import settings
 from django.http import HttpRequest, HttpResponse
 
 from plane.utils.core import (
@@ -54,7 +55,7 @@ class ReadReplicaRoutingMiddleware:
             HttpResponse: The HTTP response from the view
         """
         # For non-read operations, set primary database immediately
-        if request.method not in self.READ_ONLY_METHODS:
+        if settings.SSO_CONFIG.mode == "required" or request.method not in self.READ_ONLY_METHODS:
             set_use_read_replica(False)
             logger.debug(f"Routing {request.method} {request.path} to primary database")
 
@@ -86,7 +87,7 @@ class ReadReplicaRoutingMiddleware:
         """
         # Only process read operations (write operations already handled in __call__)
         if request.method in self.READ_ONLY_METHODS:
-            use_replica = self._should_use_read_replica(view_func)
+            use_replica = settings.SSO_CONFIG.mode != "required" and self._should_use_read_replica(view_func)
             set_use_read_replica(use_replica)
 
             db_type = "read replica" if use_replica else "primary database"

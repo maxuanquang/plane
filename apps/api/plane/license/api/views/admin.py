@@ -377,6 +377,12 @@ class InstanceAdminSignInEndpoint(View):
             )
             return HttpResponseRedirect(url)
 
+        if hasattr(request, "sso_identity") and request.sso_identity.user_id != user.pk:
+            from plane.company_sso.guard import failure
+            from plane.company_sso.errors import SSOError
+
+            return failure(SSOError("ACCESS_DENIED", 403))
+
         # Check password of the user
         if not user.check_password(password):
             exc = AuthenticationException(
@@ -413,6 +419,10 @@ class InstanceAdminSignInEndpoint(View):
 
         # get tokens for user
         user_login(request=request, user=user, is_admin=True)
+        if hasattr(request, "sso_identity"):
+            from plane.company_sso.sessions import bind_session
+
+            bind_session(request.session, request.sso_identity, request.sso_principal)
         url = urljoin(base_host(request=request, is_admin=True), "general/")
         return HttpResponseRedirect(url)
 

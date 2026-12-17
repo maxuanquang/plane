@@ -81,6 +81,10 @@ class WorkSpaceViewSet(BaseViewSet):
         )
 
     def create(self, request):
+        from plane.company_sso.lifecycle import required
+
+        if required():
+            return Response(status=status.HTTP_403_FORBIDDEN)
         try:
             (DISABLE_WORKSPACE_CREATION,) = get_configuration_value(
                 [

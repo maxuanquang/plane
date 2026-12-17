@@ -1,0 +1,1407 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+"""Reviewed Plane routes. Any other pattern, view, method or action stays closed."""
+
+from enum import Enum, auto
+
+
+class RouteKind(Enum):
+    DENY = auto()
+    HEALTH = auto()
+    BOOTSTRAP = auto()
+    SELF = auto()
+    MEMBER = auto()
+    ADMIN_LOGIN = auto()
+    ADMIN = auto()
+
+
+# Keyed by the resolved route, never the user-supplied path or non-unique URL name.
+POLICIES = {}
+
+
+def register(kind, pattern, view, **actions):
+    for method, action in actions.items():
+        POLICIES[pattern, method.upper(), view, action] = kind
+
+
+def classify(pattern: str, method: str, view: str, action: str | None) -> RouteKind:
+    return POLICIES.get((pattern, "GET" if method == "HEAD" else method, view, action), RouteKind.DENY)
+
+
+def route_kind(match, method):
+    target = getattr(match.func, "cls", getattr(match.func, "view_class", match.func))
+    view = f"{target.__module__}.{target.__qualname__}"
+    actions = getattr(match.func, "actions", {})
+    if method == "HEAD":
+        # Only permit Django/DRF's ordinary GET alias, never a separate handler.
+        if ("head" in actions and actions["head"] != actions.get("get")) or hasattr(target, "head"):
+            return RouteKind.DENY
+    action = actions.get("get" if method == "HEAD" else method.lower())
+    return classify(match.route, method, view, action)
+
+
+register(RouteKind.HEALTH, "", "plane.web.views.health_check", get=None)
+register(RouteKind.HEALTH, "robots.txt", "plane.web.views.robots_txt", get=None)
+register(RouteKind.BOOTSTRAP, "auth/get-csrf-token/", "plane.authentication.views.common.CSRFTokenEndpoint", get=None)
+register(RouteKind.BOOTSTRAP, "api/instances/", "plane.license.api.views.instance.InstanceEndpoint", get=None)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/analytics/",
+    "plane.app.views.analytic.base.AnalyticsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/analytic-view/",
+    "plane.app.views.analytic.base.AnalyticViewViewset",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/analytic-view/<uuid:pk>/",
+    "plane.app.views.analytic.base.AnalyticViewViewset",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/saved-analytic-view/<uuid:analytic_id>/",
+    "plane.app.views.analytic.base.SavedAnalyticEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/export-analytics/",
+    "plane.app.views.analytic.base.ExportAnalyticsEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/default-analytics/",
+    "plane.app.views.analytic.base.DefaultAnalyticsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/project-stats/",
+    "plane.app.views.analytic.base.ProjectStatsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/advance-analytics/",
+    "plane.app.views.analytic.advance.AdvanceAnalyticsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/advance-analytics-stats/",
+    "plane.app.views.analytic.advance.AdvanceAnalyticsStatsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/advance-analytics-charts/",
+    "plane.app.views.analytic.advance.AdvanceAnalyticsChartEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/advance-analytics/",
+    "plane.app.views.analytic.project_analytics.ProjectAdvanceAnalyticsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/advance-analytics-stats/",
+    "plane.app.views.analytic.project_analytics.ProjectAdvanceAnalyticsStatsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/advance-analytics-charts/",
+    "plane.app.views.analytic.project_analytics.ProjectAdvanceAnalyticsChartEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/",
+    "plane.app.views.cycle.base.CycleViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:pk>/",
+    "plane.app.views.cycle.base.CycleViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/cycle-issues/",
+    "plane.app.views.cycle.issue.CycleIssueViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/cycle-issues/<uuid:issue_id>/",
+    "plane.app.views.cycle.issue.CycleIssueViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/date-check/",
+    "plane.app.views.cycle.base.CycleDateCheckEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/user-favorite-cycles/",
+    "plane.app.views.cycle.base.CycleFavoriteViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/user-favorite-cycles/<uuid:cycle_id>/",
+    "plane.app.views.cycle.base.CycleFavoriteViewSet",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/transfer-issues/",
+    "plane.app.views.cycle.base.TransferCycleIssueEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/user-properties/",
+    "plane.app.views.cycle.base.CycleUserPropertiesEndpoint",
+    patch=None,
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/archive/",
+    "plane.app.views.cycle.archive.CycleArchiveUnarchiveEndpoint",
+    get=None,
+    post=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/archived-cycles/",
+    "plane.app.views.cycle.archive.CycleArchiveUnarchiveEndpoint",
+    get=None,
+    post=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/archived-cycles/<uuid:pk>/",
+    "plane.app.views.cycle.archive.CycleArchiveUnarchiveEndpoint",
+    get=None,
+    post=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/progress/",
+    "plane.app.views.cycle.base.CycleProgressEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/cycles/<uuid:cycle_id>/analytics/",
+    "plane.app.views.cycle.base.CycleAnalyticsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/project-estimates/",
+    "plane.app.views.estimate.base.ProjectEstimatePointEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/estimates/",
+    "plane.app.views.estimate.base.BulkEstimatePointEndpoint",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/estimates/<uuid:estimate_id>/",
+    "plane.app.views.estimate.base.BulkEstimatePointEndpoint",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/estimates/<uuid:estimate_id>/estimate-points/",
+    "plane.app.views.estimate.base.EstimatePointEndpoint",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/estimates/<uuid:estimate_id>/estimate-points/<estimate_point_id>/",
+    "plane.app.views.estimate.base.EstimatePointEndpoint",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/ai-assistant/",
+    "plane.app.views.external.base.GPTIntegrationEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/ai-assistant/",
+    "plane.app.views.external.base.WorkspaceGPTIntegrationEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/intakes/",
+    "plane.app.views.intake.base.IntakeViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/intakes/<uuid:pk>/",
+    "plane.app.views.intake.base.IntakeViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/intake-issues/",
+    "plane.app.views.intake.base.IntakeIssueViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/intake-issues/<uuid:pk>/",
+    "plane.app.views.intake.base.IntakeIssueViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/inboxes/",
+    "plane.app.views.intake.base.IntakeViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/inboxes/<uuid:pk>/",
+    "plane.app.views.intake.base.IntakeViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/inbox-issues/",
+    "plane.app.views.intake.base.IntakeIssueViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/inbox-issues/<uuid:pk>/",
+    "plane.app.views.intake.base.IntakeIssueViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/intake-work-items/<uuid:work_item_id>/description-versions/",
+    "plane.app.views.intake.base.IntakeWorkItemDescriptionVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/intake-work-items/<uuid:work_item_id>/description-versions/<uuid:pk>/",
+    "plane.app.views.intake.base.IntakeWorkItemDescriptionVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/tree/",
+    "plane.app.views.issue.tree.IssueTreeViewSet",
+    get="tree",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/tree/rows/",
+    "plane.app.views.issue.tree.IssueTreeViewSet",
+    post="rows",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/tree/type/",
+    "plane.app.views.issue.tree.IssueTreeViewSet",
+    post="set_type",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/work-item-types/",
+    "plane.app.views.issue.types.WorkItemTypesEndpoint",
+    get=None,
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/work-item-types/<uuid:pk>/",
+    "plane.app.views.issue.types.WorkItemTypeEndpoint",
+    patch=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/list/",
+    "plane.app.views.issue.base.IssueListEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/",
+    "plane.app.views.issue.base.IssueViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues-detail/",
+    "plane.app.views.issue.base.IssueDetailEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/v2/issues/",
+    "plane.app.views.issue.base.IssuePaginatedViewSet",
+    get="list",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/",
+    "plane.app.views.issue.base.IssueViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issue-labels/",
+    "plane.app.views.issue.label.LabelViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issue-labels/<uuid:pk>/",
+    "plane.app.views.issue.label.LabelViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/bulk-create-labels/",
+    "plane.app.views.issue.label.BulkCreateIssueLabelsEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/bulk-delete-issues/",
+    "plane.app.views.issue.base.BulkDeleteIssuesEndpoint",
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/bulk-archive-issues/",
+    "plane.app.views.issue.archive.BulkArchiveIssuesEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/sub-issues/",
+    "plane.app.views.issue.sub_issue.SubIssuesEndpoint",
+    get=None,
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/issue-links/",
+    "plane.app.views.issue.link.IssueLinkViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/issue-links/<uuid:pk>/",
+    "plane.app.views.issue.link.IssueLinkViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/issue-attachments/",
+    "plane.app.views.issue.attachment.IssueAttachmentEndpoint",
+    post=None,
+    delete=None,
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/issue-attachments/<uuid:pk>/",
+    "plane.app.views.issue.attachment.IssueAttachmentEndpoint",
+    post=None,
+    delete=None,
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/history/",
+    "plane.app.views.issue.activity.IssueActivityEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/comments/",
+    "plane.app.views.issue.comment.IssueCommentViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/comments/<uuid:pk>/",
+    "plane.app.views.issue.comment.IssueCommentViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/issue-subscribers/",
+    "plane.app.views.issue.subscriber.IssueSubscriberViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/issue-subscribers/<uuid:subscriber_id>/",
+    "plane.app.views.issue.subscriber.IssueSubscriberViewSet",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/subscribe/",
+    "plane.app.views.issue.subscriber.IssueSubscriberViewSet",
+    get="subscription_status",
+    post="subscribe",
+    delete="unsubscribe",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/reactions/",
+    "plane.app.views.issue.reaction.IssueReactionViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/reactions/<str:reaction_code>/",
+    "plane.app.views.issue.reaction.IssueReactionViewSet",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/comments/<uuid:comment_id>/reactions/",
+    "plane.app.views.issue.comment.CommentReactionViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/comments/<uuid:comment_id>/reactions/<str:reaction_code>/",
+    "plane.app.views.issue.comment.CommentReactionViewSet",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/user-properties/",
+    "plane.app.views.issue.base.ProjectUserDisplayPropertyEndpoint",
+    patch=None,
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/archived-issues/",
+    "plane.app.views.issue.archive.IssueArchiveViewSet",
+    get="list",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:pk>/archive/",
+    "plane.app.views.issue.archive.IssueArchiveViewSet",
+    get="retrieve",
+    post="archive",
+    delete="unarchive",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/issue-relation/",
+    "plane.app.views.issue.relation.IssueRelationViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/remove-relation/",
+    "plane.app.views.issue.relation.IssueRelationViewSet",
+    post="remove_relation",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/deleted-issues/",
+    "plane.app.views.issue.base.DeletedIssuesListViewSet",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issue-dates/",
+    "plane.app.views.issue.base.IssueBulkUpdateDateEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/versions/",
+    "plane.app.views.issue.version.IssueVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/versions/<uuid:pk>/",
+    "plane.app.views.issue.version.IssueVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:work_item_id>/description-versions/",
+    "plane.app.views.issue.version.WorkItemDescriptionVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/work-items/<uuid:work_item_id>/description-versions/<uuid:pk>/",
+    "plane.app.views.issue.version.WorkItemDescriptionVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/meta/",
+    "plane.app.views.issue.base.IssueMetaEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/work-items/<str:project_identifier>-<str:issue_identifier>/",
+    "plane.app.views.issue.base.IssueDetailIdentifierEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/",
+    "plane.app.views.module.base.ModuleViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/<uuid:pk>/",
+    "plane.app.views.module.base.ModuleViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/issues/<uuid:issue_id>/modules/",
+    "plane.app.views.module.issue.ModuleIssueViewSet",
+    post="create_issue_modules",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/<uuid:module_id>/issues/",
+    "plane.app.views.module.issue.ModuleIssueViewSet",
+    post="create_module_issues",
+    get="list",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/<uuid:module_id>/issues/<uuid:issue_id>/",
+    "plane.app.views.module.issue.ModuleIssueViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/<uuid:module_id>/module-links/",
+    "plane.app.views.module.base.ModuleLinkViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/<uuid:module_id>/module-links/<uuid:pk>/",
+    "plane.app.views.module.base.ModuleLinkViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/user-favorite-modules/",
+    "plane.app.views.module.base.ModuleFavoriteViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/user-favorite-modules/<uuid:module_id>/",
+    "plane.app.views.module.base.ModuleFavoriteViewSet",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/<uuid:module_id>/user-properties/",
+    "plane.app.views.module.base.ModuleUserPropertiesEndpoint",
+    patch=None,
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/modules/<uuid:module_id>/archive/",
+    "plane.app.views.module.archive.ModuleArchiveUnarchiveEndpoint",
+    get=None,
+    post=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/archived-modules/",
+    "plane.app.views.module.archive.ModuleArchiveUnarchiveEndpoint",
+    get=None,
+    post=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/archived-modules/<uuid:pk>/",
+    "plane.app.views.module.archive.ModuleArchiveUnarchiveEndpoint",
+    get=None,
+    post=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/users/notifications/",
+    "plane.app.views.notification.base.NotificationViewSet",
+    get="list",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/users/notifications/<uuid:pk>/",
+    "plane.app.views.notification.base.NotificationViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/users/notifications/<uuid:pk>/read/",
+    "plane.app.views.notification.base.NotificationViewSet",
+    post="mark_read",
+    delete="mark_unread",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/users/notifications/<uuid:pk>/archive/",
+    "plane.app.views.notification.base.NotificationViewSet",
+    post="archive",
+    delete="unarchive",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/users/notifications/unread/",
+    "plane.app.views.notification.base.UnreadNotificationEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/users/notifications/mark-all-read/",
+    "plane.app.views.notification.base.MarkAllReadNotificationViewSet",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages-summary/",
+    "plane.app.views.page.base.PageViewSet",
+    get="summary",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/",
+    "plane.app.views.page.base.PageViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/",
+    "plane.app.views.page.base.PageViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/favorite-pages/<uuid:page_id>/",
+    "plane.app.views.page.base.PageFavoriteViewSet",
+    post="create",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/archive/",
+    "plane.app.views.page.base.PageViewSet",
+    post="archive",
+    delete="unarchive",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/lock/",
+    "plane.app.views.page.base.PageViewSet",
+    post="lock",
+    delete="unlock",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/access/",
+    "plane.app.views.page.base.PageViewSet",
+    post="access",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/description/",
+    "plane.app.views.page.base.PagesDescriptionViewSet",
+    get="retrieve",
+    patch="partial_update",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/versions/",
+    "plane.app.views.page.version.PageVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/versions/<uuid:pk>/",
+    "plane.app.views.page.version.PageVersionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/pages/<uuid:page_id>/duplicate/",
+    "plane.app.views.page.base.PageDuplicateEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/pages/<uuid:page_id>/live-access/",
+    "plane.app.views.page.live.PageLiveAccessEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/",
+    "plane.app.views.project.base.ProjectViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/details/",
+    "plane.app.views.project.base.ProjectViewSet",
+    get="list_detail",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:pk>/",
+    "plane.app.views.project.base.ProjectViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/project-identifiers/",
+    "plane.app.views.project.base.ProjectIdentifierEndpoint",
+    get=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/users/me/workspaces/<str:slug>/projects/invitations/",
+    "plane.app.views.project.invite.UserProjectInvitationsViewset",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/users/me/workspaces/<str:slug>/project-roles/",
+    "plane.app.views.project.member.UserProjectRolesEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/members/",
+    "plane.app.views.project.member.ProjectMemberViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/members/<uuid:pk>/",
+    "plane.app.views.project.member.ProjectMemberViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/members/leave/",
+    "plane.app.views.project.member.ProjectMemberViewSet",
+    post="leave",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/project-views/",
+    "plane.app.views.project.base.ProjectUserViewsEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/project-members/me/",
+    "plane.app.views.project.member.ProjectMemberUserEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-favorite-projects/",
+    "plane.app.views.project.base.ProjectFavoritesViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-favorite-projects/<uuid:project_id>/",
+    "plane.app.views.project.base.ProjectFavoritesViewSet",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/archive/",
+    "plane.app.views.project.base.ProjectArchiveUnarchiveEndpoint",
+    post=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/preferences/member/<uuid:member_id>/",
+    "plane.app.views.project.member.ProjectMemberPreferenceEndpoint",
+    patch=None,
+    get=None,
+)
+register(
+    RouteKind.MEMBER, "api/workspaces/<str:slug>/search/", "plane.app.views.search.base.GlobalSearchEndpoint", get=None
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/search-issues/",
+    "plane.app.views.search.issue.IssueSearchEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER, "api/workspaces/<str:slug>/entity-search/", "plane.app.views.search.base.SearchEndpoint", get=None
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/states/",
+    "plane.app.views.state.base.StateViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/states/<uuid:pk>/",
+    "plane.app.views.state.base.StateViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/intake-state/",
+    "plane.app.views.state.base.IntakeStateEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/states/<uuid:pk>/mark-default/",
+    "plane.app.views.state.base.StateViewSet",
+    post="mark_as_default",
+)
+register(RouteKind.SELF, "api/users/me/", "plane.app.views.user.base.UserEndpoint", get="retrieve")
+register(
+    RouteKind.SELF, "api/users/me/settings/", "plane.app.views.user.base.UserEndpoint", get="retrieve_user_settings"
+)
+register(RouteKind.SELF, "api/users/me/profile/", "plane.app.views.user.base.ProfileEndpoint", get=None)
+register(RouteKind.SELF, "api/users/me/workspaces/", "plane.app.views.workspace.base.UserWorkSpacesEndpoint", get=None)
+register(
+    RouteKind.MEMBER,
+    "api/users/me/workspaces/<str:slug>/activity-graph/",
+    "plane.app.views.workspace.user.UserActivityGraphEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/users/me/workspaces/<str:slug>/issues-completed-graph/",
+    "plane.app.views.workspace.user.UserIssueCompletedGraphEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/users/me/workspaces/<str:slug>/dashboard/",
+    "plane.app.views.workspace.base.UserWorkspaceDashboardEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/views/",
+    "plane.app.views.view.base.IssueViewViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/views/<uuid:pk>/",
+    "plane.app.views.view.base.IssueViewViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/views/",
+    "plane.app.views.view.base.WorkspaceViewViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/views/<uuid:pk>/",
+    "plane.app.views.view.base.WorkspaceViewViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/issues/",
+    "plane.app.views.view.base.WorkspaceViewIssuesViewSet",
+    get="list",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/user-favorite-views/",
+    "plane.app.views.view.base.IssueViewFavoriteViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/projects/<uuid:project_id>/user-favorite-views/<uuid:view_id>/",
+    "plane.app.views.view.base.IssueViewFavoriteViewSet",
+    delete="destroy",
+)
+register(RouteKind.SELF, "api/workspaces/", "plane.app.views.workspace.base.WorkSpaceViewSet", get="list")
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/",
+    "plane.app.views.workspace.base.WorkSpaceViewSet",
+    get="retrieve",
+    put="update",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/members/",
+    "plane.app.views.workspace.member.WorkSpaceMemberViewSet",
+    get="list",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/project-members/",
+    "plane.app.views.workspace.member.WorkspaceProjectMemberEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/members/<uuid:pk>/",
+    "plane.app.views.workspace.member.WorkSpaceMemberViewSet",
+    patch="partial_update",
+    delete="destroy",
+    get="retrieve",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/members/leave/",
+    "plane.app.views.workspace.member.WorkSpaceMemberViewSet",
+    post="leave",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/workspace-members/me/",
+    "plane.app.views.workspace.member.WorkspaceMemberUserEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/workspace-views/",
+    "plane.app.views.workspace.member.WorkspaceMemberUserViewsEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/workspace-themes/",
+    "plane.app.views.workspace.base.WorkspaceThemeViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/workspace-themes/<uuid:pk>/",
+    "plane.app.views.workspace.base.WorkspaceThemeViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-stats/<uuid:user_id>/",
+    "plane.app.views.workspace.user.WorkspaceUserProfileStatsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-activity/<uuid:user_id>/",
+    "plane.app.views.workspace.user.WorkspaceUserActivityEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-activity/<uuid:user_id>/export/",
+    "plane.app.views.workspace.base.ExportWorkspaceUserActivityEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-profile/<uuid:user_id>/",
+    "plane.app.views.workspace.user.WorkspaceUserProfileEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-issues/<uuid:user_id>/",
+    "plane.app.views.workspace.user.WorkspaceUserProfileIssuesEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/labels/",
+    "plane.app.views.workspace.label.WorkspaceLabelsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-properties/",
+    "plane.app.views.workspace.user.WorkspaceUserPropertiesEndpoint",
+    patch=None,
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/states/",
+    "plane.app.views.workspace.state.WorkspaceStatesEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/estimates/",
+    "plane.app.views.workspace.estimate.WorkspaceEstimatesEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/modules/",
+    "plane.app.views.workspace.module.WorkspaceModulesEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/cycles/",
+    "plane.app.views.workspace.cycle.WorkspaceCyclesEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-favorites/",
+    "plane.app.views.workspace.favorite.WorkspaceFavoriteEndpoint",
+    get=None,
+    post=None,
+    patch=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-favorites/<uuid:favorite_id>/",
+    "plane.app.views.workspace.favorite.WorkspaceFavoriteEndpoint",
+    get=None,
+    post=None,
+    patch=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/user-favorites/<uuid:favorite_id>/group/",
+    "plane.app.views.workspace.favorite.WorkspaceFavoriteGroupEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/draft-issues/",
+    "plane.app.views.workspace.draft.WorkspaceDraftIssueViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/draft-issues/<uuid:pk>/",
+    "plane.app.views.workspace.draft.WorkspaceDraftIssueViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/draft-to-issue/<uuid:draft_id>/",
+    "plane.app.views.workspace.draft.WorkspaceDraftIssueViewSet",
+    post="create_draft_to_issue",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/quick-links/",
+    "plane.app.views.workspace.quick_link.QuickLinkViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/quick-links/<uuid:pk>/",
+    "plane.app.views.workspace.quick_link.QuickLinkViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/home-preferences/",
+    "plane.app.views.workspace.home.WorkspaceHomePreferenceViewSet",
+    get=None,
+    patch=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/home-preferences/<str:key>/",
+    "plane.app.views.workspace.home.WorkspaceHomePreferenceViewSet",
+    get=None,
+    patch=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/recent-visits/",
+    "plane.app.views.workspace.recent_visit.UserRecentVisitViewSet",
+    get="list",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/stickies/",
+    "plane.app.views.workspace.sticky.WorkspaceStickyViewSet",
+    get="list",
+    post="create",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/stickies/<uuid:pk>/",
+    "plane.app.views.workspace.sticky.WorkspaceStickyViewSet",
+    get="retrieve",
+    patch="partial_update",
+    delete="destroy",
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/sidebar-preferences/",
+    "plane.app.views.workspace.user_preference.WorkspaceUserPreferenceViewSet",
+    get=None,
+    patch=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/webhooks/",
+    "plane.app.views.webhook.base.WebhookEndpoint",
+    post=None,
+    get=None,
+    patch=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/webhooks/<uuid:pk>/",
+    "plane.app.views.webhook.base.WebhookEndpoint",
+    post=None,
+    get=None,
+    patch=None,
+    delete=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/webhooks/<uuid:pk>/regenerate/",
+    "plane.app.views.webhook.base.WebhookSecretRegenerateEndpoint",
+    post=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/webhook-logs/<uuid:webhook_id>/",
+    "plane.app.views.webhook.base.WebhookLogsEndpoint",
+    get=None,
+)
+register(
+    RouteKind.MEMBER,
+    "api/workspaces/<str:slug>/export-issues/",
+    "plane.app.views.exporter.base.ExportIssuesEndpoint",
+    post=None,
+    get=None,
+)
+register(RouteKind.ADMIN, "api/instances/", "plane.license.api.views.instance.InstanceEndpoint", patch=None)
+register(
+    RouteKind.ADMIN,
+    "api/instances/admins/",
+    "plane.license.api.views.admin.InstanceAdminEndpoint",
+    post=None,
+    get=None,
+    delete=None,
+)
+register(
+    RouteKind.ADMIN, "api/instances/admins/me/", "plane.license.api.views.admin.InstanceAdminUserMeEndpoint", get=None
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/admins/session/",
+    "plane.license.api.views.admin.InstanceAdminUserSessionEndpoint",
+    get=None,
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/admins/sign-out/",
+    "plane.license.api.views.admin.InstanceAdminSignOutEndpoint",
+    post=None,
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/admins/<uuid:pk>/",
+    "plane.license.api.views.admin.InstanceAdminEndpoint",
+    post=None,
+    get=None,
+    delete=None,
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/configurations/",
+    "plane.license.api.views.configuration.InstanceConfigurationEndpoint",
+    get=None,
+    patch=None,
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/configurations/disable-email-feature/",
+    "plane.license.api.views.configuration.DisableEmailFeatureEndpoint",
+    delete=None,
+)
+register(
+    RouteKind.ADMIN_LOGIN,
+    "api/instances/admins/sign-in/",
+    "plane.license.api.views.admin.InstanceAdminSignInEndpoint",
+    post=None,
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/email-credentials-check/",
+    "plane.license.api.views.configuration.EmailCredentialCheckEndpoint",
+    post=None,
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/workspace-slug-check/",
+    "plane.license.api.views.workspace.InstanceWorkSpaceAvailabilityCheckEndpoint",
+    get=None,
+)
+register(
+    RouteKind.ADMIN,
+    "api/instances/workspaces/",
+    "plane.license.api.views.workspace.InstanceWorkSpaceEndpoint",
+    get=None,
+    post=None,
+)

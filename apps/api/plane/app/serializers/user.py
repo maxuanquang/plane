@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 # Third party imports
+from django.conf import settings
 from rest_framework import serializers
 
 # Module import
@@ -110,7 +111,11 @@ class UserMeSettingsSerializer(BaseSerializer):
         read_only_fields = fields
 
     def get_workspace(self, obj):
-        workspace_invites = WorkspaceMemberInvite.objects.filter(email=obj.email).count()
+        workspace_invites = (
+            0
+            if settings.SSO_CONFIG.mode == "required"
+            else WorkspaceMemberInvite.objects.filter(email=obj.email).count()
+        )
 
         # profile
         profile = Profile.objects.get(user=obj)

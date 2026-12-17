@@ -34,6 +34,8 @@ class InstanceEndpoint(BaseAPIView):
     @cache_response(60 * 60 * 2, user=False)
     @method_decorator(cache_control(private=True, max_age=12))
     def get(self, request):
+        if settings.SSO_CONFIG.mode == "required":
+            return Response({"config": {"sso_required": True, "is_workspace_creation_disabled": True}, "instance": {}})
         instance = Instance.objects.first()
 
         # get the instance

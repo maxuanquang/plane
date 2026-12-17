@@ -1,0 +1,74 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+from uuid import uuid4
+
+from django.conf import settings
+from django.http import HttpRequest, JsonResponse
+from django.middleware.csrf import CsrfViewMiddleware
+from django.utils.deprecation import MiddlewareMixin
+
+from .access import AccessVerifier
+from .admin import require_admin
+from .errors import SSOError
+from .lifecycle import require_member, required
+from .models import Identity
+from .routes import RouteKind, route_kind
+from .scopes import Scope
+from .sessions import linked_identity, require_session
+
+
+def failure(error):
+    return JsonResponse({"code": error.code, "request_id": str(uuid4())}, status=error.status)
+
+
+class SessionGuard(MiddlewareMixin):
+    def process_response(self, request, response):
+        if required():
+            response["Cache-Control"] = "private, no-store"
+        return response
+
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        if not required():
+            return None
+        try:
+            request.sso_identity = self.require(request, route_kind(request.resolver_match, request.method))
+        except SSOError as error:
+            return failure(error)
+        return None
+
+    def require(self, request: HttpRequest, kind: RouteKind) -> Identity | None:
+        if kind == RouteKind.HEALTH:
+            return None
+        if kind == RouteKind.DENY or "X-API-Key" in request.headers or "Authorization" in request.headers:
+            raise SSOError("ACCESS_DENIED", 403)
+        config = settings.SSO_CONFIG
+        headers = getattr(request, "scope", {}).get("headers", request.headers.items())
+        principal = request.sso_principal = AccessVerifier(config).verify_headers(headers)
+        if request.method not in ("GET", "HEAD"):
+            # DRF views are csrf_exempt even for anonymous POSTs. Check a non-exempt
+            # callback explicitly, including before opening a new session.
+            csrf = CsrfViewMiddleware(lambda r: None)
+            if request.headers.get("Origin") != config.web_url or csrf.process_view(request, failure, (), {}):
+                raise SSOError("ACCESS_DENIED", 403)
+        if kind == RouteKind.BOOTSTRAP:
+            return None
+        admin = kind in (RouteKind.ADMIN, RouteKind.ADMIN_LOGIN)
+        if request.path.startswith("/api/instances/") != admin:
+            raise SSOError("ACCESS_DENIED", 403)
+        if kind == RouteKind.ADMIN_LOGIN:
+            actor = linked_identity(principal)
+            if request.POST.get("email", "").strip().lower() != principal.email:
+                raise SSOError("ACCESS_DENIED", 403)
+        else:
+            actor = require_session(request, principal, admin=admin)
+        if admin:
+            require_admin(actor)
+        elif kind == RouteKind.MEMBER:
+            match = request.resolver_match
+            project = match.kwargs.get("project_id")
+            if match.route == "api/workspaces/<str:slug>/projects/<uuid:pk>/":
+                project = match.kwargs["pk"]
+            require_member(actor, Scope.resolve(match.kwargs["slug"], project))
+        return actor
