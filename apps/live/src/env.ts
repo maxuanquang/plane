@@ -12,6 +12,7 @@ dotenv.config();
 // Environment variable validation
 const envSchema = z.object({
   SSO_MODE: z.enum(["off", "required"]).default("off"),
+  SSO_EXPECTED_MODE: z.enum(["off", "required"]).optional(),
   WEB_URL: z.string().optional(),
   SESSION_COOKIE_NAME: z.string().default("session-id"),
   APP_VERSION: z.string().default("1.0.0"),
@@ -39,7 +40,11 @@ const validateEnv = () => {
     console.error("❌ Invalid environment variables:", JSON.stringify(result.error.format(), null, 4));
     process.exit(1);
   }
+  if (result.data.SSO_EXPECTED_MODE && result.data.SSO_EXPECTED_MODE !== process.env.SSO_MODE)
+    throw new Error("SSO_MODE must explicitly match SSO_EXPECTED_MODE");
   if (result.data.SSO_MODE === "required") {
+    if (!result.data.SESSION_COOKIE_NAME || result.data.SESSION_COOKIE_NAME === "admin-session-id")
+      throw new Error("SSO requires distinct web and admin cookie names");
     const web = result.data.WEB_URL;
     if (!web || !web.startsWith("https://") || new URL(web).origin !== web)
       throw new Error("SSO requires an HTTPS WEB_URL origin");

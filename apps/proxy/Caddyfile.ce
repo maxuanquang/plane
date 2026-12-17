@@ -11,13 +11,30 @@
 	respond @blocked 403
 }
 
+# Only matching release modes resolve. Standalone CE still defaults to off.
+(mode_ce_unset) {
+	import public_off
+}
+(mode_ce_off) {
+	import public_off
+}
+(mode_ce_required) {
+	import public_required
+}
+(mode_off_off) {
+	import public_off
+}
+(mode_required_required) {
+	import public_required
+}
+
 (plane_proxy) {
 	request_body {
 		max_size {$FILE_SIZE_LIMIT}
 	}
 
 	route {
-		import public_{$SSO_MODE:off}
+		import mode_{$SSO_EXPECTED_MODE:ce}_{$SSO_MODE:unset}
 		redir /god-mode /god-mode/ permanent
 		reverse_proxy /god-mode/* admin:3000
 		reverse_proxy /live/* live:3000

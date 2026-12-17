@@ -59,6 +59,9 @@ class SSOConfig:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "SSOConfig":
+        expected = env.get("SSO_EXPECTED_MODE")
+        if expected is not None and (expected not in ("off", "required") or env.get("SSO_MODE") != expected):
+            raise ImproperlyConfigured("SSO_MODE must explicitly match SSO_EXPECTED_MODE")
         mode = env.get("SSO_MODE", "off")
         if mode == "off":
             return cls(mode)
