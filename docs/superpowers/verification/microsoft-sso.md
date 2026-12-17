@@ -36,6 +36,7 @@ SESSION_COOKIE_NAME=session-id
 ```
 
 - Live cần `WEB_URL` đúng origin HTTPS, không có dấu gạch chéo cuối, và `SESSION_COOKIE_NAME` trùng API. Tách riêng cookie quản trị `admin-session-id`. Chỉ định `API_BASE_URL` nội bộ cố định. Proxy cần `BUCKET_NAME` đúng tên kho riêng. Kiểm tra slug workspace trùng tên bucket và các đường dành riêng, nhất là `auth` vì proxy chuyển `/auth/*` đến API.
+- Khi Live ghi dữ liệu qua API nội bộ, Live gửi `Origin` bằng `WEB_URL` công khai của Plane. Ở chế độ `required`, API tự đặt `CSRF_TRUSTED_ORIGINS` theo `WEB_URL`. Kiểm tra hai dịch vụ dùng cùng giá trị. Nếu giới hạn `ALLOWED_HOSTS` của Django, hãy cho phép cả tên máy chủ nội bộ mà API nhận trong tiêu đề `Host`.
 - Trong hộp thư thử, xác nhận `required` chặn thư CE về mời, cấp quyền, xác thực, thông báo công việc, xuất phân tích và cảnh báo webhook. Thư mời SSO kiểm tra lại phiên bản, liên kết và quyền trước khi giao, chỉ dẫn tới `/invitations`. Thử cả tác vụ thiếu phiên bản, phiên bản cũ và SMTP tắt. Với `off`, thử thư CE và xác nhận tác vụ SSO không gửi. Đối chiếu mọi tác vụ mới hoặc đổi mã với danh mục này. Thiếu bằng chứng thì giữ dừng thư và dừng mở truy cập.
 - Sau khi kiểm tra hàng đợi và thử thư đạt, người phụ trách đặt `SSO_MAIL_REVIEW` bằng chế độ đã kiểm tra, chỉ trong lần chạy này. Đây là xác nhận thủ công. Lệnh không đọc nội dung hàng đợi. Không lưu biến này trong Compose. Khởi động các tiến trình thử với hàng đợi đã cô lập và chưa nhận lưu lượng nhân viên.
 

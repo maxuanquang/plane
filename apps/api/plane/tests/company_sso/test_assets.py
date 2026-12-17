@@ -23,12 +23,16 @@ pytestmark = pytest.mark.django_db(transaction=True)
 @pytest.fixture
 def actor(clock, settings, service, monkeypatch, verifier, signed, csrf_client):
     settings.SSO_CONFIG = service.config
-    settings.CSRF_TRUSTED_ORIGINS = [service.config.web_url]
+    settings.SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     clock.now = timezone.now().timestamp()
     monkeypatch.setattr("plane.company_sso.guard.AccessVerifier", lambda config: verifier)
     token = signed(email="personal@corp.example")
     csrf_client.defaults.update(
-        HTTP_CF_ACCESS_JWT_ASSERTION=token, HTTP_USER_AGENT="test", HTTP_ORIGIN=service.config.web_url
+        HTTP_CF_ACCESS_JWT_ASSERTION=token,
+        HTTP_USER_AGENT="test",
+        HTTP_HOST=urlsplit(service.config.web_url).netloc,
+        HTTP_X_FORWARDED_PROTO="https",
+        HTTP_ORIGIN=service.config.web_url,
     )
     principal = verifier.verify(token)
     actor = IdentityService.resolve(principal)
