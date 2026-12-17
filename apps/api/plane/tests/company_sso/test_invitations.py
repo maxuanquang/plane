@@ -127,3 +127,34 @@ def test_workspace_invite_hidden_when_inviter_loses_authority(service, accounts,
     assert list(service.visible(accounts[1], None)) == [invitation]
     WorkspaceMember.objects.filter(workspace_id=scope.workspace_id, member=accounts[0].user).update(role=15)
     assert not service.visible(accounts[1], None).exists()
+
+
+@pytest.mark.parametrize("change", ["identity", "role", "slug", "project_parent"])
+def test_management_queryset_rechecks_viewer_authority(service, accounts, scope, workspace, change):
+    issuer, recipient = accounts
+    viewer = Identity.objects.create(
+        user=User.objects.create(username="viewer", email="viewer@corp.example"),
+        tenant_id=issuer.tenant_id,
+        object_id=uuid4(),
+    )
+    viewer_member = WorkspaceMember.objects.create(workspace=workspace, member=viewer.user, role=20)
+    if change == "project_parent":
+        project = Project.objects.create(name="Project", identifier="EX", workspace=workspace)
+        scope = replace(scope, project_id=project.pk)
+        WorkspaceMember.objects.create(workspace=workspace, member=recipient.user, role=5)
+        for admin in (issuer, viewer):
+            ProjectMember.objects.update_or_create(project=project, member=admin.user, defaults={"role": 20})
+    invitation = issue(service, accounts, scope)
+    assert list(service.visible(viewer, scope)) == [invitation]
+    prebuilt = service.visible(viewer, scope)
+
+    if change == "identity":
+        Identity.objects.filter(pk=viewer.pk).update(disabled_at=timezone.now())
+    elif change == "role":
+        WorkspaceMember.objects.filter(pk=viewer_member.pk).update(role=15)
+    elif change == "slug":
+        Workspace.objects.filter(pk=workspace.pk).update(slug="renamed")
+    else:
+        WorkspaceMember.objects.filter(pk=viewer_member.pk).update(is_active=False)
+
+    assert list(prebuilt) == []

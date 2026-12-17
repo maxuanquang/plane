@@ -223,7 +223,11 @@ class InvitationService:
         else:
             scope.check()
             scope.require_admin(actor.user_id)
-            invitations = invitations.filter(**scope.invitation_keys())
+            invitations = invitations.filter(
+                Exists(self._eligible().filter(pk=actor.pk, user_id=actor.user_id)),
+                Exists(scope.admin_scope(actor.user_id)),
+                **scope.invitation_keys(),
+            )
         return self.available(invitations, timezone.now()).order_by("created_at", "pk")
 
     def _managed(self, actor: Identity, id: UUID, scope: Scope | None) -> Invitation:

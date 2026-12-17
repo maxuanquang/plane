@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from django.db import DEFAULT_DB_ALIAS
+from django.db.models import Exists, QuerySet
 
 from plane.db.models import Project, ProjectMember, Workspace, WorkspaceMember
 
@@ -46,18 +47,22 @@ class Scope:
         ):
             raise SSOError("NOT_FOUND", 404)
 
-    def require_admin(self, user_id: UUID) -> None:
-        workspace = workspace_members(self.workspace_id).filter(member_id=user_id, is_active=True)
+    def admin_scope(self, user_id: UUID) -> QuerySet[Workspace]:
+        """Match the current workspace and its exact-scope administrator."""
+        workspace = Workspace.objects.using(DEFAULT_DB_ALIAS).filter(pk=self.workspace_id, slug=self.slug)
+        membership = workspace_members(self.workspace_id).filter(member_id=user_id, is_active=True)
         if self.project_id is None:
-            authorized = workspace.filter(role=20).exists()
-        else:
-            authorized = (
-                workspace.exists()
-                and project_members(self.workspace_id, self.project_id)
-                .filter(member_id=user_id, role=20, is_active=True)
-                .exists()
-            )
-        if not authorized:
+            return workspace.filter(Exists(membership.filter(role=20)))
+        project = Project.objects.using(DEFAULT_DB_ALIAS).filter(
+            pk=self.project_id, workspace_id=self.workspace_id, archived_at__isnull=True
+        )
+        project_admin = project_members(self.workspace_id, self.project_id).filter(
+            member_id=user_id, role=20, is_active=True
+        )
+        return workspace.filter(Exists(membership), Exists(project), Exists(project_admin))
+
+    def require_admin(self, user_id: UUID) -> None:
+        if not self.admin_scope(user_id).exists():
             raise SSOError("ACCESS_DENIED", 403)
 
     def invitation_keys(self) -> dict:
