@@ -99,22 +99,30 @@ def _uuid(value):
         raise SSOError("INVALID_REQUEST", 400) from None
 
 
-def grant_members(actor_id, scope, roles):
+def grant_members(actor: Identity, scope, roles):
     # Lock the whole batch before the first individual grant. Otherwise two
     # overlapping batches could acquire another identity after the workspace.
-    user_ids = {_uuid(key) for key in roles} | {actor_id}
-    identities = _lock_people(user_ids)
+    user_ids = {_uuid(key) for key in roles} | {actor.user_id}
+    identities = _lock_people(user_ids, actor)
     service = InvitationService(settings.SSO_CONFIG)
     for key, role in roles.items():
-        service.grant_project(identities[actor_id], identities[_uuid(key)], scope, role)
+        service.grant_project(actor, identities[_uuid(key)], scope, role)
     close_invalid(scope, user_ids)
 
 
-def _lock_people(user_ids):
+def _lock_people(user_ids, actor):
     ids = Identity.objects.using(DEFAULT_DB_ALIAS).filter(user_id__in=user_ids).values_list("pk", flat=True)
     locked = lock_rows(LockKeys(identity_ids=set(ids), user_ids=user_ids))
     people = {identity.user_id: identity for identity in locked.identities.values()}
-    if set(people) != user_ids:
+    # Authentication precedes the locks. A disable + re-enable can leave an
+    # eligible identity whose old session may no longer authorize this write.
+    current = people.get(actor.user_id)
+    if (
+        set(people) != user_ids
+        or not current
+        or current.pk != actor.pk
+        or current.session_version != actor.session_version
+    ):
         raise SSOError("ACCESS_DENIED", 403)
     return people
 
@@ -162,7 +170,9 @@ def _change(view, instance, request, args, kwargs, operation):
         for key in ("project_lead", "default_assignee"):
             if request.data.get(key):
                 people.add(_uuid(request.data[key]))
-    identities = _lock_people(people)
+    if request.sso_identity.user_id != actor_id:
+        raise SSOError("ACCESS_DENIED", 403)
+    identities = _lock_people(people, request.sso_identity)
     affected = {actor_id}
     if operation == "member":
         members = (

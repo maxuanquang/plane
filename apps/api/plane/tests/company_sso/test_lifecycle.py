@@ -23,7 +23,7 @@ pytestmark = pytest.mark.django_db(transaction=True)
 
 
 def request_for(identity, **data):
-    return SimpleNamespace(user=identity.user, data=data, method="POST", META={})
+    return SimpleNamespace(user=identity.user, sso_identity=identity, data=data, method="POST", META={})
 
 
 @pytest.fixture(autouse=True)
@@ -263,3 +263,37 @@ def test_settings_audit(settings, accounts, project_scope, mode, endpoint):
     member.refresh_from_db()
     assert member.updated_by_id == actor.user_id
     assert member.updated_at > before
+
+
+def test_reconciled_actor_cannot_finish_pending_writes(accounts, service, project_scope):
+    from plane.company_sso.errors import SSOError
+    from plane.company_sso.revocation import ReconciliationConfirmation, SessionRevoker
+
+    admin, recipient = accounts
+    scope = project_scope
+    request = request_for(admin, members=[{"member_id": str(recipient.user_id), "role": 15}])
+    WorkspaceMember.objects.create(workspace_id=scope.workspace_id, member=recipient.user, role=15)
+
+    def reconcile():
+        try:
+            options = dict(
+                identity_id=admin.pk,
+                action="change-email",
+                email="changed@corp.example",
+                confirmation=ReconciliationConfirmation(admin.tenant_id, admin.object_id, uuid4(), uuid4()),
+            )
+            token = SessionRevoker.preview(**options)["expected"]
+            SessionRevoker.reconcile(**options, expected=token)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        executor.submit(reconcile).result(timeout=10)
+    assert Identity.objects.get(pk=admin.pk).session_version > admin.session_version
+    with pytest.raises(SSOError, match="ACCESS_DENIED"):
+        issue(service, accounts, scope)
+    kwargs = {"slug": scope.slug, "project_id": scope.project_id}
+    assert ProjectMemberViewSet().create(request, **kwargs).status_code == 403
+    assert ProjectArchiveUnarchiveEndpoint().post(request, **kwargs).status_code == 403
+    assert not ProjectMember.objects.filter(project_id=scope.project_id, member=recipient.user).exists()
+    assert Project.objects.get(pk=scope.project_id).archived_at is None

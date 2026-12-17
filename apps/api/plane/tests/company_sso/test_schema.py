@@ -135,19 +135,34 @@ def test_lock_rows_requires_transaction():
         lock_rows(LockKeys())
 
 
-def test_lock_rows_reads_current_state_and_locks_workspace_without_member(identity, workspace):
+def test_lock_rows_reads_current_state_and_locks_workspace_without_member(identity, workspace, project):
     keys = LockKeys(
         identity_ids={identity.pk},
         user_ids={identity.user_id},
         workspace_ids={workspace.pk},
+        project_ids={project.pk},
         workspace_member_ids={uuid4()},
+        project_member_ids={uuid4()},
+        workspace_invitation_ids={uuid4()},
+        project_invitation_ids={uuid4()},
     )
     Identity.objects.filter(pk=identity.pk).update(session_version=2)
     with transaction.atomic(), CaptureQueriesContext(connection) as queries:
         rows = lock_rows(keys)
 
     locked_tables = [query["sql"].split(' FROM "')[1].split('"')[0] for query in queries]
-    assert locked_tables == ["company_sso_identities", "users", "workspaces", "workspace_members"]
+    assert locked_tables == [
+        "company_sso_identities",
+        "users",
+        "workspaces",
+        "projects",
+        "workspace_members",
+        "project_members",
+        "company_sso_invitations",
+        "company_sso_invitations",
+    ]
+    assert '"workspace_id" IS NOT NULL' in queries[-2]["sql"]
+    assert '"project_id" IS NOT NULL' in queries[-1]["sql"]
     assert all("ASC FOR UPDATE" in query["sql"] for query in queries)
     assert rows.identities[identity.pk].session_version == 2
     assert rows.workspaces[workspace.pk] == workspace

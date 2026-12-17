@@ -85,7 +85,11 @@ class InvitationService:
         )
 
     def _require_actor(self, actor: Identity) -> None:
-        if not self._eligible().filter(pk=actor.pk, user_id=actor.user_id).exists():
+        if (
+            not self._eligible()
+            .filter(pk=actor.pk, user_id=actor.user_id, session_version=actor.session_version)
+            .exists()
+        ):
             raise SSOError("ACCESS_DENIED", 403)
 
     def available(
@@ -235,7 +239,9 @@ class InvitationService:
             scope.check()
             scope.require_admin(actor.user_id)
             invitations = invitations.filter(
-                Exists(self._eligible().filter(pk=actor.pk, user_id=actor.user_id)),
+                Exists(
+                    self._eligible().filter(pk=actor.pk, user_id=actor.user_id, session_version=actor.session_version)
+                ),
                 Exists(scope.admin_scope(actor.user_id)),
                 **scope.invitation_keys(),
             )
@@ -310,6 +316,7 @@ class InvitationService:
                 raise
             raise SSOError("INVITE_UNAVAILABLE", 409) from error
 
+        self._require_actor(actor)
         now = timezone.now()
         invitation = self.available(
             invitations.filter(**scope.invitation_keys(), invitee__user_id=actor.user_id),

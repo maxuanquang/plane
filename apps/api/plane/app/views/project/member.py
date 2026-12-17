@@ -98,7 +98,7 @@ class ProjectMemberViewSet(BaseViewSet):
 
         if lifecycle.required():
             scope = lifecycle.Scope.resolve(slug, project_id)
-            lifecycle.grant_members(request.user.id, scope, member_roles)
+            lifecycle.grant_members(request.sso_identity, scope, member_roles)
             rows = lifecycle.project_members(scope.workspace_id, project_id).filter(member_id__in=member_roles)
             return Response(ProjectMemberRoleSerializer(rows, many=True).data, status=status.HTTP_201_CREATED)
 
