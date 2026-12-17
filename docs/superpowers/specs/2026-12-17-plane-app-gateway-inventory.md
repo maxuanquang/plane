@@ -13,9 +13,9 @@ Thuộc [đặc tả B](2026-12-17-plane-app-gateway-design.md). Bảng cuối l
 Các tài liệu này chỉ có trên nhánh đích. Giữ liên kết để truy vết quyết định và tình huống kiểm thử. Bộ tài liệu B được duyệt sẽ thay thế hướng dẫn triển khai cũ.
 
 - [2026-12-17-microsoft-sso.md](../plans/2026-12-17-microsoft-sso.md) — Ngừng dùng kế hoạch triển khai Access.
-- [2026-12-17-microsoft-sso-design.md](2026-12-17-microsoft-sso-design.md) — Thay phần xác thực, cấp quyền và phiên. Giữ các bất biến về dữ liệu và lời mời.
+- [2026-12-17-microsoft-sso-design.md](2026-12-17-microsoft-sso-design.md) — Giữ nguyên tắc phải mời và chấp nhận. Dùng luồng CE theo thiết kế B.
 - [2026-12-17-microsoft-sso-forks.md](2026-12-17-microsoft-sso-forks.md) — Giữ khảo sát các fork làm tham khảo.
-- [2026-12-17-microsoft-sso-lld.md](2026-12-17-microsoft-sso-lld.md) — Thay giao thức Access, giữ đặc tả nghiệp vụ không thay đổi.
+- [2026-12-17-microsoft-sso-lld.md](2026-12-17-microsoft-sso-lld.md) — Chỉ dùng để đối chiếu lịch sử và dữ liệu đã phát hành.
 - [2026-12-17-microsoft-sso-review.md](2026-12-17-microsoft-sso-review.md) — Giữ kết quả review lịch sử, kiểm tra lại phần còn áp dụng.
 
 ## PR #3 · 180 đường dẫn cần đối chiếu
@@ -25,14 +25,14 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | Nhóm | Số tệp | Quy tắc |
 | --- | ---: | --- |
 | Migration đã phát hành | 1 | Sao chép nguyên tệp 0001 từ commit đã ghim. Xác minh SHA-256 trong LLD. Đây là ngoại lệ duy nhất. |
-| Loại khỏi bản mới | 3 | Không tạo lại bộ xác minh Cloudflare Access hay bài kiểm thử JWT cũ. Không đưa bộ xử lý riêng từng thay đổi Live vào bản mới. Kiểm tra sự từ chối của đường cũ trong bộ kiểm thử gateway mới. |
+| Loại khỏi bản mới | 15 | Bỏ bộ xác minh Access, kiểm thử JWT cũ, bộ xử lý từng thay đổi Live và 12 tệp liên quan đến hệ thống lời mời, thư và kiểm thử riêng. Kiểm thử quyền nhận lời mời trên API CE. |
 | Kiểm chứng phát hành | 2 | Bỏ hướng dẫn và script kiểm chứng dành cho Access khỏi bản phát hành. Viết tài liệu và kiểm tra mới cho gateway, không yêu cầu mở lại cổng Caddy. |
-| Kiểm thử mới | 18 | Chỉ dùng hành vi cũ làm đối chứng. Viết bộ kiểm thử độc lập theo đặc tả B, gồm cả các trường hợp trước đây không có gateway. |
-| Mã mới | 41 | Không nhập tệp bổ sung từ PR #3. Xây các chức năng cần thiết trong mô-đun riêng. Tên đường dẫn có thể trùng theo quy ước của framework. |
+| Kiểm thử mới | 14 | Kiểm thử theo thiết kế B. Các bộ cũ chỉ giúp tìm tình huống hồi quy. |
+| Mã mới | 33 | Chỉ xây phần cần thiết trong mô-đun riêng. Không lấy tên tệp cũ làm yêu cầu tạo lại từng tệp. |
 | Tạo lại tệp khóa | 2 | Tạo bằng công cụ của dự án từ đầu vào mới, giữ lịch sử migration và chỉ thay phụ thuộc khi có nhu cầu thực tế. |
 | Bản dịch | 22 | Bắt đầu từ bản dịch PR #1, thêm khóa phục vụ luồng mới và kiểm tra tính nhất quán giữa các ngôn ngữ. |
-| Kiểm soát bắt buộc | 7 | Chứng minh hành vi ở từng điểm dưới đây bằng kiểm thử. Ưu tiên mô-đun riêng, chỉ thay mã CE nếu không có điểm mở rộng phù hợp. |
-| Mã gốc PR #1 | 84 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
+| Kiểm soát bắt buộc | 10 | Chứng minh hành vi ở từng điểm dưới đây bằng kiểm thử. Ưu tiên mô-đun riêng, chỉ thay mã CE nếu không có điểm mở rộng phù hợp. |
+| Mã gốc PR #1 | 81 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
 
 ### Các điểm nối cần đối chiếu sau rà soát
 
@@ -42,7 +42,8 @@ Các số trong bảng trỏ đến mục 6 của [đặc tả](2026-12-17-plane
 | --- | --- | --- |
 | 1.1 | `app/views/workspace/member.py`, `app/views/project/base.py`, `db/management/commands/reactivate_workspace_member.py` | Chỉ ghi cột tùy chọn sau kiểm tra lại quyền. Chặn kích hoạt theo email trong required. |
 | 1.6 | `app/views/page/live.py`, `controllers/pdf-export.controller.ts` | Tách quyền đọc trang khỏi POST kiểm tra CSRF và quyền xuất PDF. |
-| 2.2 | `app/views/project/member.py` | Dùng cùng ma trận quyền khi thêm trực tiếp và khi mời. |
+| 2.2 | `app/views/project/member.py`, `app/views/project/invite.py` | Kiểm tra ma trận vai trò và thành viên workspace đang hoạt động. Không cho lời mời dự án tự cấp lại quyền workspace. |
+| Lời mời CE | `app/views/workspace/base.py`, `authentication/utils/workspace_project_join.py` và `app/views/workspace/invite.py` (ngoài 180 tệp) | Chặn nhân viên tạo workspace và tự gia nhập khi đăng nhập. Kiểm tra cả luồng nhận bằng liên kết và nhận theo danh sách. |
 | 2.5 | `license/api/views/admin.py` | Kiểm tra mật khẩu riêng, đúng vai trò và đúng liên kết. |
 
 Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các lớp HTTP của Web và Admin, `use-tree-source.ts`, `app/permissions/base.py`, `utils/issue_tree.py` và `app/views/issue/tree.py` cho 1.6 và 2.3. Ghi nhận riêng migration 0002 và quy tắc khóa, mở lại Identity đã tồn tại, cấp lại email (1.3, 1.4, 2.1). Kiểm tra lỗi kho phiên (2.4) trong cấu hình Plane của App Gateway. Không mang mã runtime PR #3 sang để đáp ứng các yêu cầu trên.
@@ -54,7 +55,7 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 ### Kiểm tra trước khi duyệt mã
 
 - Trong mã chạy của Plane không còn xác minh Cf-Access-Jwt-Assertion, custom.tid, custom.oid, ACCESS_ISSUER, ACCESS_AUD, ACCESS_TID_PATH, ACCESS_OID_PATH hoặc bộ nhớ đệm JWKS của Access. Cho phép nhắc tên khi từ chối cấu hình cũ, kiểm thử phủ định và lưu lịch sử. Bộ xác minh Entra chỉ nằm tại gateway.
-- Dùng kết quả quan sát và yêu cầu từ 14 tình huống cũ để kiểm tra chức năng mới. Kiểm tra riêng các đường ngoài middleware như tác vụ nền, lệnh quản trị, cache, tệp, WebSocket, PDF và các luồng ghi đồng thời. Bản `off` phải qua kiểm thử CE và tính năng PR #1.
+- Dùng 14 tình huống cũ để tìm ca kiểm thử còn phù hợp. Khi có khác biệt, áp dụng mục 5 và 6 của thiết kế B, kể cả cách nhận lời mời, Live và nhiều tab. Kiểm tra thêm lệnh quản trị, cache, tệp và giao dịch đồng thời. Bản `off` phải qua kiểm thử CE và PR #1.
 - Ghi lại điểm nối nào buộc phải sửa tệp CE và lý do không thể đặt hoàn toàn trong mô-đun riêng. Đối chiếu route, cookie, quyền, hợp đồng Live và migration sau mỗi lần nâng cấp. Không coi việc giảm số tệp là lý do bỏ kiểm soát quyền.
 
 ### Danh sách đối chiếu
@@ -71,14 +72,14 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | M | `apps/api/plane/app/views/issue/attachment.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/app/views/page/live.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/app/views/project/base.py` | Kiểm soát bắt buộc |
-| M | `apps/api/plane/app/views/project/invite.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/app/views/project/invite.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/app/views/project/member.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/app/views/user/base.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/app/views/workspace/base.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/app/views/workspace/base.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/app/views/workspace/member.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/authentication/middleware/session.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/authentication/utils/redirection_path.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/authentication/utils/workspace_project_join.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/authentication/utils/workspace_project_join.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/authentication/views/app/signout.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/bgtasks/analytic_plot_export.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/bgtasks/email_notification_task.py` | Mã gốc PR #1 |
@@ -101,13 +102,13 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | A | `apps/api/plane/company_sso/errors.py` | Mã mới |
 | A | `apps/api/plane/company_sso/guard.py` | Mã mới |
 | A | `apps/api/plane/company_sso/identity.py` | Mã mới |
-| A | `apps/api/plane/company_sso/invitations.py` | Mã mới |
+| A | `apps/api/plane/company_sso/invitations.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/company_sso/lifecycle.py` | Mã mới |
 | A | `apps/api/plane/company_sso/locks.py` | Mã mới |
-| A | `apps/api/plane/company_sso/mail.py` | Mã mới |
+| A | `apps/api/plane/company_sso/mail.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/company_sso/management/__init__.py` | Mã mới |
 | A | `apps/api/plane/company_sso/management/commands/__init__.py` | Mã mới |
-| A | `apps/api/plane/company_sso/management/commands/sso_close_invitations.py` | Mã mới |
+| A | `apps/api/plane/company_sso/management/commands/sso_close_invitations.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/company_sso/management/commands/sso_identity.py` | Mã mới |
 | A | `apps/api/plane/company_sso/management/commands/sso_preflight.py` | Mã mới |
 | A | `apps/api/plane/company_sso/memberships.py` | Mã mới |
@@ -119,7 +120,7 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | A | `apps/api/plane/company_sso/scopes.py` | Mã mới |
 | A | `apps/api/plane/company_sso/sessions.py` | Mã mới |
 | A | `apps/api/plane/company_sso/state.py` | Mã mới |
-| A | `apps/api/plane/company_sso/tasks.py` | Mã mới |
+| A | `apps/api/plane/company_sso/tasks.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/company_sso/urls.py` | Mã mới |
 | A | `apps/api/plane/company_sso/views.py` | Mã mới |
 | M | `apps/api/plane/db/management/commands/reactivate_workspace_member.py` | Kiểm soát bắt buộc |
@@ -131,16 +132,16 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | M | `apps/api/plane/settings/production.py` | Mã gốc PR #1 |
 | A | `apps/api/plane/tests/company_sso/__init__.py` | Kiểm thử mới |
 | A | `apps/api/plane/tests/company_sso/conftest.py` | Kiểm thử mới |
-| A | `apps/api/plane/tests/company_sso/test_accept.py` | Kiểm thử mới |
+| A | `apps/api/plane/tests/company_sso/test_accept.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/tests/company_sso/test_access.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/tests/company_sso/test_assets.py` | Kiểm thử mới |
 | A | `apps/api/plane/tests/company_sso/test_audit_logging.py` | Kiểm thử mới |
 | A | `apps/api/plane/tests/company_sso/test_http.py` | Kiểm thử mới |
 | A | `apps/api/plane/tests/company_sso/test_identity.py` | Kiểm thử mới |
-| A | `apps/api/plane/tests/company_sso/test_invitations.py` | Kiểm thử mới |
+| A | `apps/api/plane/tests/company_sso/test_invitations.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/tests/company_sso/test_lifecycle.py` | Kiểm thử mới |
 | A | `apps/api/plane/tests/company_sso/test_live.py` | Kiểm thử mới |
-| A | `apps/api/plane/tests/company_sso/test_mail.py` | Kiểm thử mới |
+| A | `apps/api/plane/tests/company_sso/test_mail.py` | Loại khỏi bản mới |
 | A | `apps/api/plane/tests/company_sso/test_revocation.py` | Kiểm thử mới |
 | A | `apps/api/plane/tests/company_sso/test_routes.py` | Kiểm thử mới |
 | A | `apps/api/plane/tests/company_sso/test_schema.py` | Kiểm thử mới |
@@ -176,8 +177,8 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | M | `apps/web/app/(all)/invitations/page.tsx` | Mã gốc PR #1 |
 | M | `apps/web/app/(all)/workspace-invitations/page.tsx` | Mã gốc PR #1 |
 | M | `apps/web/components/auth-screens/workspace/not-a-member.tsx` | Mã gốc PR #1 |
-| A | `apps/web/components/company-sso/invitations.tsx` | Mã mới |
-| A | `apps/web/components/company-sso/manage.tsx` | Mã mới |
+| A | `apps/web/components/company-sso/invitations.tsx` | Loại khỏi bản mới |
+| A | `apps/web/components/company-sso/manage.tsx` | Loại khỏi bản mới |
 | M | `apps/web/components/navigation/project-actions-menu.tsx` | Mã gốc PR #1 |
 | M | `apps/web/components/pages/editor/editor-body.tsx` | Mã gốc PR #1 |
 | M | `apps/web/components/project/member-list.tsx` | Mã gốc PR #1 |
@@ -193,8 +194,8 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | M | `apps/web/layouts/auth-layout/workspace-wrapper.tsx` | Mã gốc PR #1 |
 | A | `apps/web/lib/company-sso/adapter.ts` | Mã mới |
 | A | `apps/web/lib/company-sso/failure.ts` | Mã mới |
-| A | `apps/web/lib/company-sso/invitations.test.ts` | Kiểm thử mới |
-| A | `apps/web/lib/company-sso/invitations.ts` | Mã mới |
+| A | `apps/web/lib/company-sso/invitations.test.ts` | Loại khỏi bản mới |
+| A | `apps/web/lib/company-sso/invitations.ts` | Loại khỏi bản mới |
 | A | `apps/web/lib/company-sso/profile.ts` | Mã mới |
 | A | `apps/web/lib/company-sso/session.test.ts` | Kiểm thử mới |
 | A | `apps/web/lib/company-sso/session.ts` | Mã mới |
@@ -203,7 +204,7 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | M | `apps/web/lib/wrappers/instance-wrapper.tsx` | Mã gốc PR #1 |
 | M | `apps/web/services/api.service.ts` | Mã gốc PR #1 |
 | M | `apps/web/services/auth.service.ts` | Mã gốc PR #1 |
-| A | `apps/web/services/company-invitation.service.ts` | Mã mới |
+| A | `apps/web/services/company-invitation.service.ts` | Loại khỏi bản mới |
 | A | `apps/web/services/company-sso.service.ts` | Mã mới |
 | M | `apps/web/services/user.service.ts` | Mã gốc PR #1 |
 | M | `apps/web/store/root.store.ts` | Mã gốc PR #1 |

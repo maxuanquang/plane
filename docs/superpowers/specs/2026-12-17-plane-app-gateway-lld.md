@@ -6,18 +6,18 @@ Thuộc [đặc tả B](2026-12-17-plane-app-gateway-design.md). Các giao thứ
 
 Các ký hiệu R1.1 đến R2.5 trỏ tới từng phát hiện trong bảng nghiệm thu ở mục 6 của đặc tả.
 
-Mốc `bc2bcda` đã có cây và loại công việc. Mốc này chưa có ứng dụng Django `company_sso`, các bảng SSO, giao diện chờ lời mời hoặc mã xác thực Cloudflare của PR #3. Mọi tên tệp, dịch vụ và lệnh SSO của Plane bên dưới mô tả trách nhiệm cần xây mới. Các API và dữ liệu đã phát hành là yêu cầu tương thích. Ngoại lệ về mã nguồn chỉ dành cho migration 0001 tại mục 2.
+Chỉ kế thừa migration 0001 của PR #3. Các thành phần SSO khác viết trên nền `bc2bcda`. Giữ màn hình, API và bảng lời mời CE. Các giới hạn bổ sung dưới đây áp dụng khi `required`. Chế độ `off` giữ hành vi của PR #1.
 
 | Điểm nối tại PR #1 | Hành vi đích và giới hạn sửa CE |
 | --- | --- |
-| `apps/api/plane/settings/common.py` và `urls.py` | Đăng ký ứng dụng riêng, tách URL phiên và lời mời trước các đường tổng quát. Kiểm tra sau khi Django đã nạp phiên và danh tính. Bảo đảm cả view DRF và view Django đều được kiểm tra. |
+| `apps/api/plane/settings/common.py` và `urls.py` | Đăng ký ứng dụng, URL phiên và tệp. Kiểm tra cả Django và DRF sau khi nạp phiên và danh tính. |
 | `authentication/middleware/session.py` | PR #1 chọn cookie theo chuỗi `instances` ở bất kỳ đâu trong URL. Trong required chỉ dùng cookie admin cho tiền tố `/api/instances/` khi đọc và ghi. Thử với slug có chữ instances. Giữ hành vi CE khi off. |
-| `authentication/utils/workspace_project_join.py` | Chặn luồng nhận lời mời CE theo email trong required, kể cả khi is_email_verified đúng. Không gọi luồng tự tham gia từ đăng nhập gateway. Kiểm tra cả API trực tiếp và tác vụ nền. |
+| `authentication/utils/workspace_project_join.py` và `app/views/{workspace,project}/invite.py` | Không chạy `process_workspace_project_invitations` khi đăng nhập. Dùng luồng CE theo mục 2. |
 | `app/views/page/live.py` và `apps/live` | Dùng endpoint kiểm quyền trang sẵn có của PR #1. Bổ sung kiểm tra workspace, danh tính và thời hạn cho required. Giữ kết quả gốc khi off. |
 | `apps/proxy/Caddyfile.ce` | PR #1 chuyển tiếp trực tiếp Spaces và bucket. Bản required phải chặn các tuyến công khai đó trước khi chuyển tiếp. Tệp riêng đi qua kiểm tra quyền ở API. |
-| Web, Admin, editor và worker | Cô lập logic phiên, lời mời, hủy kết nối và chính sách gửi trong mô-đun riêng. Chỉ thêm lời gọi tại ranh giới cần thiết và kiểm tra lại quyền phía máy chủ. |
+| Web, Admin và editor | Cô lập kiểm tra phiên và hủy kết nối. Cho phép mở trang mời CE ngay cả khi chưa có workspace. |
 
-Danh mục quyền phải dựng từ resolver thực tế của PR #1 cộng các endpoint mới. Dùng chính sách mặc định từ chối cho route, method, view hoặc action chưa duyệt. Không nhập bảng route, mã băm, fixture hoặc tệp khóa phụ thuộc từ PR #3. Xác minh các API về cây và loại công việc bằng kiểm thử độc lập. Giữ các quyền của PR #1 trong `app/urls/issue.py` và `app/views/issue/{tree,types}.py`, kể cả khi bật required. Quyền gateway chỉ cho phép vào ứng dụng.
+Sinh danh mục tuyến từ resolver Django và so phần thay đổi trong CI. Phân loại theo view, action và HTTP method. Tuyến chưa duyệt bị từ chối. Dùng quyền theo đối tượng của CE, không duy trì thêm bảng vai trò cho từng URL. Không sao chép danh mục và mã băm PR #3. Kiểm thử các tuyến cây và loại công việc ở cả hai chế độ.
 
 | Đường dẫn sau `/api/workspaces/{slug}/` | Kiểm tra hồi quy bắt buộc |
 | --- | --- |
@@ -73,7 +73,7 @@ sequenceDiagram
   G->>P: Qua Caddy với 8 header nội bộ
   P->>V: Tra grant qua mTLS
   P->>P: Đối chiếu danh tính, kiểm tra trạng thái và mở phiên Django
-  P-->>B: waiting, invited hoặc active
+  P-->>B: waiting hoặc active
 ```
 
 1. Công khai đúng GET `/oauth2/start`, `/oauth2/callback` và trang tĩnh `/signed-out`, `/access-denied` không chứa dữ liệu. Bảo vệ mọi đường ứng dụng kể cả tài nguyên tĩnh. Với yêu cầu điều hướng HTML GET chưa đăng nhập, chuyển đến start tối đa một lượt cho mỗi lần điều hướng. Chỉ chấp nhận đường nội bộ đã chuẩn hóa, loại URL tuyệt đối, dấu gạch chéo kép, mã hóa lồng, ký tự điều khiển, backslash, đường đăng nhập và query nhạy cảm. Mặc định về `/`. Callback phải kiểm lại đích. Lỗi hiện trang dừng có nút thử lại. Không chuyển hướng API, thao tác ghi, tải tệp, WebSocket hay fetch đến Microsoft.
@@ -82,13 +82,13 @@ sequenceDiagram
 4. `roles` là mảng chuỗi có phần tử bằng chính xác `Plane.Access`. So sub với `X-Auth-Request-User` và UPN với `X-Auth-Request-Preferred-Username`. UPN là giá trị `preferred_username` theo hợp đồng tenant, phải dạng địa chỉ công ty hợp lệ, một @, miền trùng toàn bộ sau chuẩn hóa chữ thường, không nhận khách dạng #EXT#. Đối chiếu với danh sách UPN quản lý khi cấp quyền. Bất đồng thì từ chối. Các trường này có thể thay đổi, xem [Microsoft về sub, oid và preferred_username](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference).
 5. Cookie `__Host-plane_gateway`, Secure, HttpOnly, SameSite=Lax, Path=/, không Domain, Redis store, expire 10m, refresh 0. Vé là cookie tham chiếu của OAuth2 Proxy. Tính hạn tuyệt đối `D = min(exp, iat + 600, thời điểm bắt đầu xử lý callback + 600)` theo giây UTC. Token có iat cũ sẽ rút ngắn phiên. Từ chối nếu D đã qua. Không tạo lại hoặc gia hạn grant bằng kiểm tra thông thường.
 
-**R1.5 · Đăng nhập qua nhiều tab.** Mỗi yêu cầu `GET /oauth2/start` khởi tạo một lượt OIDC thông thường qua OAuth2 Proxy. Giữ kiểm tra state, nonce, PKCE và CSRF riêng cho từng lượt. Mỗi callback hợp lệ có thể tạo một phiên. Không yêu cầu các tab tranh quyền đăng nhập, không gắn phiên với mã nhận dạng trình duyệt riêng.
+**R1.5 · Đăng nhập qua nhiều tab.** Mỗi `GET /oauth2/start` dùng state, nonce, PKCE và CSRF của OAuth2 Proxy. Mỗi callback hợp lệ có thể tạo phiên riêng. Không điều phối các tab.
 
-Các tab cùng hồ sơ sử dụng cookie do trình duyệt gửi. Một callback khác có thể thay cookie trong lúc tab đang mở. Mỗi yêu cầu phải khớp phiên Django, sid và danh tính đã xác minh. Khi không khớp, từ chối yêu cầu và buộc giao diện tải lại sau khi xóa trạng thái cũ. Đăng xuất chỉ thu hồi phiên tương ứng. Phiên khác có thể còn hiệu lực cho tới hạn D hoặc khi bị thu hồi riêng. Áp dụng quy tắc này cho cả kết nối Live đang mở.
+Các tab cùng hồ sơ dùng cookie hiện hành. Khi sid, danh tính và phiên Django không còn khớp, từ chối yêu cầu, xóa trạng thái cũ và tải lại. Đăng xuất chỉ thu hồi phiên tương ứng. Phiên khác và Live gắn với phiên đó có thể còn hiệu lực tới D hoặc khi bị thu hồi riêng.
 
 ### 1.3. Chuyển tiếp và mã lỗi
 
-Nginx dùng [auth_request](https://nginx.org/en/docs/http/ngx_http_auth_request_module.html) nội bộ không chuyển body. Bộ kiểm tra nhận các cookie cần lọc cùng metadata cần thiết, chỉ chuyển cookie gateway sang OAuth2 Proxy, so với grant còn hiệu lực. Chỉ khi OAuth2 Proxy trả 202 hợp lệ và mọi kiểm tra đều đạt, bộ kiểm tra trả 204 với trường đã kiểm tra, 401 khi mất phiên, 403 khi sai quyền. Lỗi khác của auth_request có thể thành 500 ở Nginx, phải ánh xạ lỗi riêng của bước kiểm tra sang 503 và không gọi upstream. Kiểm thử cả mã HTTP thực tế và body.
+Nginx dùng [auth_request](https://nginx.org/en/docs/http/ngx_http_auth_request_module.html) nội bộ, không chuyển body. Bộ kiểm tra chỉ gửi cookie gateway đến OAuth2 Proxy. Yêu cầu 202, đối chiếu danh tính với grant và hạn trước khi trả 204 kèm header. Ánh xạ lỗi riêng của auth_request sang 503 khi cần. Kiểm tra mã HTTP và body thực tế.
 
 **R2.4 · Phân biệt lỗi hạ tầng và hết phiên.** [Bộ đọc phiên OAuth2 Proxy](https://github.com/oauth2-proxy/oauth2-proxy/blob/v7.15.6/pkg/middleware/stored_session.go) có thể mất phiên khi đọc Redis lỗi. [AuthOnly](https://github.com/oauth2-proxy/oauth2-proxy/blob/v7.15.6/oauthproxy.go) khi đó có thể trả 401. Bộ kiểm tra áp dụng bảng sau trước khi quyết định chuyển hướng.
 
@@ -107,7 +107,7 @@ Nginx dùng [auth_request](https://nginx.org/en/docs/http/ngx_http_auth_request_
 | `X-Gateway-App` | Đúng `plane` |
 | `X-Request-ID` | Nginx tạo 32 chữ số hex cho từng yêu cầu, chuyển sang UUID khi ghi audit |
 | `X-Gateway-Tenant-Id`, `X-Gateway-Object-Id` | Hai UUID chữ thường dạng chuẩn, chỉ cho Plane |
-| `X-Gateway-Context` | 32 byte ngẫu nhiên mã hóa base64url không padding, chỉ cho Plane, không đưa về trình duyệt |
+| `X-Gateway-Context` | Mã tham chiếu 32 byte theo mục 2, chỉ cho Plane, không đưa về trình duyệt |
 
 - Bỏ toàn bộ header đến theo mặc định. Loại mọi biến thể của `X-Gateway-*`, `X-Auth-Request-*`, `Cf-Access-*`, Forwarded và ID do client tự đặt. Từ chối Authorization, X-API-Key, cookie bảo mật lặp, tên mơ hồ, header trùng hoặc nối bằng dấu phẩy ở trường định danh. Chặn Host lạ và đường dẫn gây khác biệt parser. Chỉ tin Host và giao thức HTTPS đã cấu hình. Thực hiện cả trên callback và Upgrade.
 - Dựng lại danh sách cần thiết cho CE gồm Accept, Content-Type, Origin, Referer cùng nguồn, X-CSRFToken, Range, If-Range, If-None-Match, If-Modified-Since và các trường thương lượng nội dung cần thiết. Để proxy quản lý framing. Bộ kiểm tra lọc Cookie riêng cho upstream theo đường dẫn gốc do Nginx truyền nội bộ. Chỉ giữ `csrftoken` và tối đa một trong `session-id` hoặc `admin-session-id` theo quy tắc tiền tố admin tại mục 0. Đường Live chỉ nhận cookie web và CSRF. Không chuyển cookie OAuth, Access hay cookie dịch vụ khác. Cookie phản hồi từ ứng dụng không được đặt tên dành riêng của gateway. Tắt cache dữ liệu cá nhân và X-Accel-Redirect. Caddy gỡ header nhạy cảm trước khi chuyển Web, Admin hay tệp tĩnh. Không chép header vào URL.
@@ -123,56 +123,74 @@ Dùng lại tên ứng dụng Django `company_sso`, hai tên bảng cũ và khó
 | Trạng thái DB đầu vào | Kết quả phải đạt |
 | --- | --- |
 | Cài mới hoặc DB PR #1 chưa có SSO | Chạy các migration phụ thuộc rồi tạo hai bảng, chỉ mục và trigger bằng 0001. Chạy 0002. Trên bản cài trống, tạo quản trị viên đầu tiên bằng luồng khởi tạo CE trong môi trường cô lập trước khi mở cổng. Trên DB PR #1 dùng quản trị viên sẵn có. Xác minh và liên kết thủ công đúng tài khoản với tenant và object ID qua lệnh nội bộ trước khi nhận lưu lượng required. Không tự nhận tài khoản qua email. |
-| DB PR #3, 0001 đã áp dụng | Đối chiếu lịch sử Django, hai bảng, ràng buộc, chỉ mục và trigger. Chỉ áp dụng 0002 cho SSO. Giữ nguyên ID, phiên bản, trạng thái khóa, vai trò, hạn và revision lời mời. Buộc đăng nhập lại. |
+| DB PR #3, 0001 đã áp dụng | So lịch sử Django, bảng, ràng buộc, chỉ mục và trigger. Chỉ áp dụng 0002. Bảo toàn dữ liệu và buộc đăng nhập lại. |
 | DB đã có 0002 | Chạy lại không đổi dữ liệu hay schema. Quay lui giữ cột nullable, thử trên bản sao và hạn chế đường vào theo mục 4 của đặc tả. |
 | Bảng và lịch sử không khớp, migration lạ hoặc thiếu trigger | Dừng trước khi ghi. Không dùng migrate --fake, không xóa bảng, không sửa lịch sử hoặc khôi phục đè dữ liệu. |
 
-Trên Ubuntu, so sánh schema cuối của các đường nâng cấp hợp lệ và đối chiếu dữ liệu trước/sau theo khóa. Không chép dữ liệu thật vào Git. Thay đổi duy nhất của schema SSO so với PR #3 là migration `company_sso.0002_identity_reauth_after` thêm cột nullable cho Identity. Giữ nguyên mọi hàng của hai bảng đã phát hành, bao gồm trạng thái `disabled_at`. Không tạo bảng mới. Tạo migration và cập nhật tệp khóa bằng makemigrations. Không thay cấu trúc User, bảng thành viên hoặc khóa ngoại của Plane. ERD dưới đây mô tả liên kết logic, hai đích lời mời loại trừ nhau.
+Migration `company_sso.0002_identity_reauth_after` chỉ thêm một cột nullable vào Identity. Dùng makemigrations và cập nhật tệp khóa. Không tạo bảng, thay User, bảng thành viên hay khóa ngoại. So schema và dữ liệu theo ID trên Ubuntu. Sơ đồ chỉ thể hiện quan hệ dùng trong vận hành mới.
 
 ```mermaid
 erDiagram
   USER ||--o| IDENTITY : owns
-  IDENTITY ||--o{ INVITATION : sends
-  IDENTITY ||--o{ INVITATION : receives
-  WORKSPACE o|--o{ INVITATION : scopes
-  PROJECT o|--o{ INVITATION : scopes
+  WORKSPACE ||--o{ WORKSPACE_MEMBER_INVITE : scopes
+  PROJECT ||--o{ PROJECT_MEMBER_INVITE : scopes
+  WORKSPACE ||--o{ WORKSPACE_MEMBER : contains
+  PROJECT ||--o{ PROJECT_MEMBER : contains
   USER ||--o{ WORKSPACE_MEMBER : joins
   USER ||--o{ PROJECT_MEMBER : joins
 ```
 
 | Bảng | Trường và ràng buộc phải bảo toàn |
 | --- | --- |
-| `company_sso_identities` | id UUID PK, tenant_id và object_id UUID duy nhất theo cặp, user_id 1:1 PROTECT, created_at, last_login_at và disabled_at có thể trống với hai mốc sau, session_version bigint dương mặc định 1. Thêm `reauth_after` timestamptz nullable, mặc định NULL, không cần chỉ mục vì tra theo cặp ID. Tạo migration và tệp khóa bằng makemigrations. |
-| `company_sso_invitations` | id UUID PK, inviter_id và invitee_id trỏ Identity, PROTECT. Đúng một FK workspace_id hoặc project_id, CASCADE. role thuộc 5/15/20, revision dương, expires_at sau created_at. closed_at đi cùng close_reason thuộc accepted/revoked/expired/already_member. |
-| Chỉ mục | Một lời mời mở cho mỗi cặp đích và người nhận theo hai unique index có điều kiện. Giữ chỉ mục lời mời mở theo invitee_id và expires_at. |
+| `company_sso_identities` | id UUID PK, (tenant_id, object_id) duy nhất, user_id 1:1 PROTECT, created_at, last_login_at, disabled_at, session_version dương mặc định 1. Thêm `reauth_after` timestamptz mặc định NULL. Tra theo cặp ID, không thêm chỉ mục. |
+| `workspace_member_invites` và `project_member_invites` | Bảng CE hiện có. Dùng email chuẩn hóa, phạm vi, created_by, role, token, accepted và responded_at theo luồng gốc. Không tạo bản sao hay thêm khóa ngoại tới Identity. |
+| `company_sso_invitations` | Bảng lịch sử của 0001. Giữ khai báo model, ràng buộc và chỉ mục để Django không sinh DeleteModel. Không dùng để nhận, gửi hoặc cấp quyền. Giữ nguyên quy tắc CASCADE của 0001 khi xóa đích. |
+
+**Chuyển đổi lời mời.** Khi kiểm tra trước chuyển đổi, chỉ đọc hai nguồn và hàng đợi thư. Nếu còn lời mời mở của PR #3, dừng chuyển để người quản trị quyết định, ghi lại danh sách cần mời lại và đóng lời mời bằng bản cũ sau khi được duyệt. Chỉ giữ lời mời CE còn đúng người, đúng quyền và chưa phản hồi sau đối soát. Không nhập tự động giữa hai nguồn. Khi đã dừng ghi, kiểm tra lại trước khi đổi bản. Khi quay lui, đối soát cả các lời mời CE mới và tác vụ còn chờ, không khôi phục lời mời đã đóng hay phát lại thư. Không ghi danh tính hoặc mã mời vào Git.
 
 **R1.3 · Chống dùng lại vé trước khi khóa.** Cập nhật `reauth_after` và tăng `session_version` khi khóa, mở lại, đổi hoặc thu hồi địa chỉ, liên kết thủ công hay thu hồi mọi phiên. Không đặt mốc khi tự tạo tài khoản lần đầu. Sau khi giữ đủ khóa, lấy [clock_timestamp() của PostgreSQL](https://www.postgresql.org/docs/current/functions-datetime.html) trong cùng giao dịch, không lấy giờ bắt đầu giao dịch. Khi mở lại, ghi mốc mới vào `Identity.reauth_after`. Nếu `disabled_at` có giá trị thì luôn từ chối, kể cả khi gateway vẫn xác nhận phiên.
 
 Nếu có mốc, yêu cầu `iat > mốc + 30 giây`. Dùng iat trong ID token Entra đã xác minh, so theo UTC không làm tròn giảm mốc. Plane API áp dụng khi mở hoặc dùng phiên Django, đăng nhập quản trị và kiểm tra lại Live. Gateway không lưu mốc này. Kiểm tra lại dưới khóa trước khi cấp phiên. Nếu token quá cũ, yêu cầu xác thực mới sau khoảng an toàn. Nếu sai số thực vượt ngân sách hoặc mất thông tin đồng bộ giờ, dừng cấp và xác minh phiên, báo 503. Không gia hạn D.
 
-**R1.4 · Đăng nhập lần đầu và khóa tài khoản.** Lệnh khóa, mở lại, liên kết thủ công và mở phiên dùng cùng khóa giao dịch theo cặp UUID chuẩn hóa trên DB chính. Lấy khóa trước khi đọc lại Identity để xử lý trường hợp đăng nhập đồng thời với thu hồi. Nếu đã có hàng, khóa hàng rồi kiểm tra lại đúng người trước khi cập nhật. Nếu chưa có hàng, lệnh khóa báo “Chưa có tài khoản Plane”, không ghi dữ liệu và không báo đã khóa. Khóa giao dịch chỉ tuần tự hóa các thao tác đang chạy, không ngăn đăng nhập sau khi giao dịch kết thúc. Xử lý trường hợp này theo R1.4 ở mục 3.
+**R1.4 · Đăng nhập lần đầu và khóa tài khoản.** Khóa, mở lại, liên kết và mở phiên dùng chung khóa giao dịch theo cặp UUID trước khi tra Identity. Nếu chưa có hàng, lệnh khóa trả “Chưa có tài khoản Plane”, không ghi dữ liệu. Sau giao dịch, người còn quyền vẫn có thể đăng nhập. Xem mục 3.
 
 **Tính nhất quán.** Sau khi tra grant thành công, dùng DB chính và giao dịch trong `identity.py`, `locks.py`, `sessions.py`. Sau khi lấy khóa giao dịch theo cặp ID, khóa các hàng liên quan theo thứ tự Identity → User → Workspace → Project → WorkspaceMember → ProjectMember → lời mời workspace → lời mời dự án → phiên, trong mỗi nhóm tăng dần theo khóa chính. Bỏ qua nhóm không liên quan. Sau khi khóa, xác nhận active, chưa bị che, không phải bot, email khớp, không bị khóa. Khi chưa có liên kết và địa chỉ chưa ai dùng, chỉ POST mở phiên hợp lệ được tạo User có mật khẩu không dùng được, Profile và Identity. Tranh chấp unique phải rollback rồi đọc lại đúng cặp, không nhận tài khoản cùng email khác cặp. Kiểm tra lại hạn và phiên bản trước khi lưu phiên. Không giữ khóa DB trong khi gọi mạng. Đăng nhập thất bại không lưu phiên trong middleware phản hồi.
 
 Trigger `company_sso_identity_immutable` bảo vệ liên kết đã tạo. Trùng địa chỉ với tài khoản chưa liên kết hoặc cặp khác trả 409. Cùng cặp nhưng UPN đổi thì khóa liên kết, tăng version và thu hồi phiên theo quy tắc ở trên. Quản trị viên đối soát bằng `sso_identity` với xem trước, xác nhận và audit. Không thay oid theo địa chỉ. Tài khoản được cấp lại phải có quyền và lời mời mới. Đối chiếu ID quản trị cũ trước khi chuyển, không tạo quản trị viên thay thế.
 
-**R2.1 · Cấp lại email.** Kiểm tra ngoài hệ thống rằng người mới được tạo đối tượng Entra khác. Nếu trùng oid của người cũ, dừng cấp quyền. Plane không thể phân biệt hai người dùng chung một đối tượng. Khóa liên kết cũ trước, thu hồi phiên và lời mời chưa đóng liên quan. Lệnh nội bộ có xem trước và xác nhận độc lập bằng cặp ID, User ID và phiên bản. Trong giao dịch, kiểm tra lại trạng thái khóa và tính duy nhất, thay địa chỉ cũ bằng địa chỉ không giao thư duy nhất dưới miền `.invalid`, ghi audit không chứa địa chỉ đầy đủ. Cấm gửi thư đến địa chỉ đã thu hồi. Không xóa User cũ, chuyển tác giả hay sửa cặp ID. Sau khi giải phóng thành công, người nhận với oid mới được dùng lại địa chỉ, nhận User và Identity mới, chờ mời lại.
+**R2.1 · Cấp lại email.** Xác nhận người mới có oid khác. Khóa liên kết cũ và thu hồi phiên. Trước khi giải phóng địa chỉ, thu hồi lời mời CE còn mở theo địa chỉ chuẩn hóa ở cả hai bảng và theo ID người gửi, đối soát thư đã xếp hàng. Chặn mời mới trong lúc chuyển bằng cùng khóa trên tài khoản. Nếu chưa đối soát được, dừng. Lệnh nội bộ cho xem trước, yêu cầu xác nhận cặp ID, User ID và phiên bản. Trong giao dịch, xác nhận lại trạng thái khóa và tính duy nhất, thay địa chỉ cũ bằng địa chỉ duy nhất dưới miền `.invalid`. Xóa trạng thái xác minh email khi đổi địa chỉ. Ghi nhật ký không chứa email đầy đủ. Giữ tác giả và tài khoản cũ. Người mới đăng nhập với oid mới nhận tài khoản chờ mời. Không cho người dùng tự đổi địa chỉ để nhận lời mời.
 
-**Kiểm tra trước chuyển đổi chỉ được đọc dữ liệu.** So khớp email Access, email User và UPN theo mục 4 của đặc tả. Dùng bản sao cô lập để thử đăng nhập hai chiều. Không gọi luồng đăng nhập có thể khóa Identity trên DB thật để dò sai lệch. Khi phát hiện giá trị khác nhau, dừng trước khi ghi, bảo toàn session_version, disabled_at và toàn bộ trạng thái lời mời. Khi quay lui, kiểm tra lại ba giá trị trước khi mở lưu lượng cho quản trị viên. Nếu sai lệch mới phát sinh, giữ host đóng và dùng đường quản trị nội bộ đã kiểm chứng. Phân biệt kiểm tra này với việc khóa liên kết khi phát hiện UPN thay đổi trong quá trình vận hành sau chuyển đổi.
+**Trước khi chuyển và quay lui.** So ba địa chỉ theo mục 4 của đặc tả bằng truy vấn chỉ đọc. Thử đăng nhập hai chiều trên bản sao cô lập. Khi lệch, dừng trước khi ghi, giữ nguyên liên kết và lời mời. Nếu đang quay lui, giữ host đóng và dùng đường cứu hộ nội bộ.
 
-**API cần xây mới.** Tiền tố `/api/company-sso/v1/`. Kiểm tra quyền theo phạm vi lấy từ URL, không tin ID người thao tác trong payload.
+### API của mô-đun SSO
+
+Tiền tố `/api/company-sso/v1/`. Lấy chủ thể từ phiên và kiểm tra phạm vi phía máy chủ.
 
 | Đường dẫn tương đối | Hợp đồng |
 | --- | --- |
-| `session/` | GET và POST theo mục 3, trả trạng thái waiting, invited hoặc active và redirect_to nội bộ. |
-| `invitations/` và `invitations/{id}/accept/` | GET danh sách riêng người nhận. POST nhận với revision hiện tại, thành công trả 204. |
-| `workspaces/{slug}/invitations/` và `workspaces/{slug}/projects/{project_id}/invitations/` | GET danh sách thuộc phạm vi quản trị. POST danh sách emails gồm email và role, trả 201 với id, revision và expires_at. Lời mời mới có hạn 7 ngày. |
-| Thêm `{id}/` vào đường quản trị lời mời | DELETE thu hồi trong phạm vi tương ứng. PATCH đổi role kèm revision chỉ cho lời mời workspace, tăng revision và buộc xác nhận lại. Muốn đổi role lời mời dự án phải thu hồi và mời lại. |
+| `session/` | GET và POST theo mục 3. Trả `waiting` khi chưa có workspace hoạt động hoặc `active` khi đã có, cùng redirect_to nội bộ an toàn. |
 | `assets/{asset_id}/` | POST tải tệp lên sau khi kiểm tra chủ thể, phạm vi, loại tệp và giới hạn kích thước. Không cho phép truy cập bucket trực tiếp. |
+| `live/pdf-authorize/` | POST nội bộ dành riêng cho Live theo R1.6. |
 
-**Lời mời.** Admin đúng phạm vi chỉ mời tài khoản đã liên kết, đang hoạt động. Khi nhận phải kiểm tra lại người mời, người nhận, trạng thái, hạn, revision, role và phạm vi dưới khóa. Mời dự án đòi hỏi thành viên workspace còn hiệu lực. Cấp quyền và đóng lời mời trong cùng giao dịch. Không kích hoạt lại thành viên đã rời bằng lời mời cũ. Tác vụ thư mời SSO phải dừng gửi nếu quyền liên quan đã mất. Giữ chặn các thư CE cũ khi required. Đề xuất mặc định tắt gửi thư mời khi chuyển đổi, vẫn nhận lời mời trong Plane. Khi bật gửi, quản trị viên đối soát địa chỉ với hộp thư doanh nghiệp và ghi danh sách riêng ngoài Git, chỉ đọc cho worker. Mỗi dòng phải khớp (tid, oid, UPN, session_version) và có hạn xác nhận tối đa 90 ngày. Tác vụ đọc lại ngay trước khi gửi, thiếu, lỗi, hết hạn hoặc thay đổi thì bỏ gửi. Nếu mail trống hoặc khác UPN, chỉ gửi sau khi xác nhận chính UPN nhận thư đúng người. Không tự chuyển sang địa chỉ khác. Không suy ra khả năng nhận thư từ cờ xác thực tài khoản CE. Gỡ role tại Microsoft không thay cho thao tác khóa cục bộ ở Plane.
+### Lời mời và quyền thành viên của CE
 
-**R2.2 · Vai trò hợp lệ khi cấp quyền dự án.** Kiểm tra cả quyền của người cấp và vai trò hiện tại của người nhận khi lập danh sách, mời, nhận, thêm trực tiếp hoặc thay đổi vai trò. Kiểm tra lại dưới khóa trước khi ghi. Lời mời mất hiệu lực phải bị loại khỏi danh sách có thể nhận, không tự đổi thành vai trò khác. Thu hồi lời mời cũ và mời lại khi cần.
+Đăng nhập và mở lại phiên không được tạo thành viên. Chặn nhân viên tạo workspace qua cả giao diện và API. Giữ chức năng tạo của quản trị hệ thống tại `license/api/views/workspace.py`. Tài khoản chờ chỉ dùng hồ sơ tối thiểu, trạng thái phiên, danh sách workspace rỗng, đăng xuất và lời mời của chính mình. Không thêm dịch vụ mời, tác vụ gửi thư hoặc lịch hết hạn riêng.
+
+| Đường CE sau `/api/` | Điều kiện ở chế độ required |
+| --- | --- |
+| `workspaces/{slug}/invitations/` và chi tiết | Admin workspace mời đúng tài khoản đã liên kết, đang hoạt động. Giữ thao tác quản lý của CE. Hiển thị vai trò hiện tại. Kiểm tra lại trong DB khi chấp nhận. |
+| `workspaces/{slug}/invitations/{pk}/join/` | Chỉ người đã đăng nhập đúng địa chỉ được xem và phản hồi. POST cần token hợp lệ và `accepted` kiểu boolean. GET không cấp quyền. |
+| `users/me/workspaces/invitations/` | Giữ `can_claim_invites_by_email` cho cả GET và POST. Không tự đặt `is_email_verified` từ UPN. Chỉ xử lý các ID đã chọn và còn hợp lệ của người nhận, kể cả khi nhận theo lô. |
+| `workspaces/{slug}/projects/{project_id}/join/{pk}/` | Với lời mời CE đã đối soát, kiểm tra đúng người, dự án và thành viên workspace còn hiệu lực cả khi xem lẫn khi nhận. POST cần token. `ProjectJoinEndpoint` của PR #1 có nhánh thêm hoặc kích hoạt thành viên workspace. Trong required không chạy nhánh đó. |
+| `users/me/workspaces/{slug}/projects/invitations/` và API thành viên dự án | GET giới hạn theo người, workspace đang hoạt động và quyền hiện tại. POST với `project_ids` là tự tham gia theo quyền CE. Giữ quyền tự tham gia dự án Public và giới hạn của CE với dự án riêng tư. Quản trị viên thêm thành viên workspace qua `projects/{project_id}/members/`. |
+
+**Một lần cấp quyền.** Trong cùng giao dịch, khóa theo thứ tự đã nêu, đọc lại quyền của người mời, người nhận, đích và lời mời chưa xóa, chưa phản hồi. Từ chối sai phạm vi, sai địa chỉ, người đã mất quyền hoặc lời mời bị thu hồi. Chỉ thao tác đồng ý rõ ràng mới ghi thành viên và hoàn tất lời mời. Sau khi ghi thành công, làm mới cache quyền. Từ chối, gọi lại hay nhận đồng thời không được cấp thêm quyền hoặc ghi đè vai trò hiện có. Khi gỡ thành viên, vô hiệu các lời mời còn mở trong phạm vi đó, kể cả dự án con. Muốn trở lại workspace cần lời mời mới. Kiểm tra cả khi bỏ qua giao diện.
+
+**Giao diện và gửi thư.** Tận dụng `/invitations` cho email đã xác minh và `/workspace-invitations/` cho liên kết có token. Đề xuất thử với SMTP tắt. Không tự đổi cấu hình thư đang dùng. Quản trị viên dùng nút sao chép `invite_link` của CE và chuyển riêng cho người nhận. Nếu phải đăng nhập lại, hướng dẫn mở lại liên kết sau khi đăng nhập. Dùng `Referrer-Policy: no-referrer` trên trang mời. Loại query chứa token khỏi state, next_path, log và theo dõi lỗi. Không trả mã mời trong phản hồi công khai hoặc nội dung thông báo xem trước. Chỉ bật thư CE sau khi đối soát địa chỉ nhận và cấu hình gửi. Không cam kết thu hồi thư CE đã gửi hoặc tự kiểm tra lại quyền tại worker.
+
+**R2.2 · Vai trò hợp lệ khi cấp quyền dự án.** Đối chiếu quyền người cấp và vai trò người nhận khi liệt kê và nhận lời mời còn hiệu lực, thêm trực tiếp hay đổi quyền. Kiểm tra lại dưới khóa trước khi ghi. Từ chối lời mời mất hiệu lực.
+
+**Giới hạn đề xuất.** [Giao diện PR #1](https://github.com/maxuanquang/plane/blob/bc2bcdaea6bed7ce7bc9ef8b9d0c459d438da833/apps/web/components/project/send-project-invitation-modal.tsx#L98-L103) gọi `bulkAddMembersToProject`. Giữ luồng này. [API mời dự án qua thư](https://github.com/maxuanquang/plane/blob/bc2bcdaea6bed7ce7bc9ef8b9d0c459d438da833/apps/api/plane/app/views/project/invite.py#L73-L127) đọc `.role` trên QuerySet rồi gọi `.delay()` trên danh sách. Chưa mở POST tạo lời mời ở `workspaces/{slug}/projects/{project_id}/invitations/` trong `required`. Tách việc sửa hai lỗi CE này. Không chặn mời workspace, thu hồi lời mời hay tự tham gia dự án theo quyền CE.
 
 | Vai trò workspace của người nhận | Guest dự án (5) | Member dự án (15) | Admin dự án (20) |
 | --- | --- | --- | --- |
@@ -186,15 +204,14 @@ Không có thành viên workspace hợp lệ thì từ chối cả ba. Ma trận
 
 ### Redis và phiên Django
 
-`grant` là bản ghi cho một lần đăng nhập đã qua kiểm tra. Redis riêng của Plane có tài khoản và vùng khóa tách biệt cho OAuth2 Proxy và bộ kiểm tra phiên. Không cho các ứng dụng khác truy cập. Không phục hồi snapshot phiên sau sự cố. Giới hạn bộ nhớ, từ chối ghi khi đầy và dừng xác thực khi thiếu trạng thái cần thiết. Không lưu token thô trong grant. Hai khóa ticket và grant dưới đây dùng chung hạn D. Vé trong kho OAuth2 Proxy có thể tồn tại lâu hơn D nhưng không thể dùng riêng để qua cổng.
+OAuth2 Proxy giữ vé gốc trong Redis riêng của Plane. Bộ kiểm tra chỉ thêm một bản ghi `grant` cho mỗi lần đăng nhập. Tách quyền và vùng khóa của hai dịch vụ. Giới hạn bộ nhớ, từ chối ghi khi đầy, không khôi phục snapshot phiên. Vé OAuth2 Proxy có thể còn sau D nhưng không đủ để vào ứng dụng.
 
 | Khóa | Giá trị và quy tắc |
 | --- | --- |
-| `plane:v1:ticket:<HMAC-SHA256(cookie)>` | context ngẫu nhiên. Khóa HMAC dành riêng dịch vụ. Chỉ tạo trong callback. |
-| `plane:v1:grant:<SHA256(context)>` | sid UUID ngẫu nhiên, digest vé, app, issuer, sub, username, tid, oid, issued_at, D. Bất biến. |
+| `plane:v1:grant:<SHA256(context)>` | sid UUID ngẫu nhiên, app, issuer, sub, username, tid, oid, issued_at, D. Bất biến, không lưu cookie hoặc token thô. |
 | Phiên Django trong bảng phiên hiện có | Dùng tên trường tương thích sso_identity_id, sso_version, sso_deadline. Thêm sso_source=app-gateway-v1, sso_sid và sso_subject. Không lưu context, cookie gateway, JWT hay bí mật vào DB. |
 
-Ghi hai khóa ticket và grant trong cùng thao tác nguyên tử, chỉ khi chưa tồn tại, cùng hạn D. Khi đọc, đối chiếu hai chiều và kiểm tra thời hạn. Khi thu hồi, chỉ xóa cặp khóa của đúng sid, không tạo lại từ vé cũ. Thiếu một khóa khi vẫn còn tham chiếu là lỗi 503. Thay khóa HMAC phải hủy các grant liên quan. Xóa riêng vé OAuth2 Proxy không đủ để ngắt Live.
+Bộ kiểm tra tính `context = base64url(HMAC-SHA256(K, cookie))` không padding trên giá trị duy nhất, nguyên vẹn của cookie phiên OAuth2 Proxy. Khóa K ngẫu nhiên dành riêng cho Plane theo môi trường. Chỉ callback hợp lệ được tạo grant với điều kiện khóa chưa tồn tại và hạn tuyệt đối D trong một lệnh. Mỗi yêu cầu tính lại context từ cookie để tra cùng bản ghi. API nội bộ tra bằng context qua mTLS. Khi thu hồi, so sid và xóa nguyên tử. Không tái tạo từ vé cũ. Đổi K phải hủy các grant cũ để ngắt cả Live. Thử cookie đã sao chép sau logout, cookie thay đổi, mất Redis và thu hồi đồng thời với resolve.
 
 ### API nội bộ
 
@@ -210,10 +227,11 @@ Chỉ URL cố định, không theo redirect hoặc proxy môi trường, giới
 ### API và quản trị
 
 - Tạo `company_sso/config.py` hỗ trợ `SSO_MODE=off|required`, `SSO_EXPECTED_MODE`, `WEB_URL`, `ENTRA_TENANT_ID` và `COMPANY_EMAIL_DOMAIN`. Bản công ty đặt cả hai mode là required. Thêm `GATEWAY_ISSUER`, `GATEWAY_SESSION_ORIGIN` cố định HTTPS, `GATEWAY_CA_FILE`, `GATEWAY_CLIENT_CERT_FILE`, `GATEWAY_CLIENT_KEY_FILE` cho tiến trình API. Tách cấu hình chung và trình nạp client API, worker không giữ private key. Sai mode, issuer, URL, chứng thư hay biến Access cũ còn trong bản required phải chặn phát hành. CE off độc lập không cần cổng hay bí mật, endpoint SSO trả 404. Không có chế độ tự chọn nhà cung cấp.
-- Tạo `gateway.py` và kiểu `VerifiedPrincipal` độc lập trong `principal.py`. Mở rộng principal bằng sid, subject, giữ tên trường email dùng UPN chuẩn hóa, display_name có thể trống, expires_at theo D. `SessionGuard` từ chối mặc định theo route, method, view, action, ngoại lệ health nội bộ tối thiểu, kiểm tra CSRF và Origin chính xác trước mọi ghi. Kiểm grant cả bootstrap, chỉ bỏ đòi phiên Django cho đúng route BOOTSTRAP. Không mở lại đăng nhập local của nhân viên, API token, Spaces, public board hoặc bucket. `/api/instances/` dùng cookie quản trị theo tiền tố, chỉ cho phép bootstrap tối thiểu. Giữ bước xác minh quản trị riêng, kiểm InstanceAdmin role 20, khớp identity và phiên admin. Vai trò ở gateway không thay bước này.
+- `gateway.py` trả `VerifiedPrincipal` gồm các trường đã xác minh theo mục 2. `SessionGuard` áp dụng danh mục ở mục 0. Chỉ ngoại lệ health nội bộ tối thiểu. Khởi tạo phiên cần grant nhưng chưa cần phiên Django. Đóng đăng nhập local của nhân viên, API token, Spaces, bảng công khai và bucket. `/api/instances/` dùng cookie quản trị, chỉ mở tối thiểu cho khởi tạo.
 
-**R2.5 · Quản trị hệ thống.** Trước khi cấp hoặc thay đổi InstanceAdmin, kiểm tra liên kết hoạt động, User đúng người, đã có mật khẩu dùng được và đã đối soát qua quy trình quản trị. Từ chối tài khoản chỉ có SSO ngay tại API, không chỉ ẩn thao tác trên giao diện. Không tạo mật khẩu tạm hay mở đường tự đặt lại. Khi đăng nhập quản trị, kiểm tra grant, CSRF, đúng người, mật khẩu CE và InstanceAdmin role 20 trước khi tạo phiên có dấu quản trị riêng. Kiểm tra lại vai trò ở từng yêu cầu. Thu hồi vai trò phải chặn ngay yêu cầu sau. Không suy ra vai trò này từ Admin workspace hay Plane.Access. Duy trì đường cứu hộ nội bộ trước khi đóng phiên quản trị cuối cùng.
-- `GET /auth/get-csrf-token/` rồi `GET /api/company-sso/v1/session/` đọc trạng thái. `POST` cùng endpoint session với `intent=initial|resume|interactive` và next_path nội bộ. initial dùng khi chưa có phiên Django và trình duyệt chưa đánh dấu đăng xuất. Ba giá trị intent chỉ diễn đạt ý định của giao diện, không phải chứng cứ bảo mật. Máy chủ luôn đòi grant còn hoạt động và kiểm tra mốc reauth_after. Khi mất cookie Django, initial có thể tạo lại phiên từ grant hợp lệ. Đăng xuất thành công phải hủy grant ở máy chủ nên đổi intent không phục hồi được phiên đó. resume chỉ cho cùng sid, cùng người và version còn hiệu lực, khi phiên cục bộ cần mở lại trong hạn D. Khi sid thay đổi, bỏ phiên Django cũ và buộc mở phiên mới sau khi giao diện đã xóa trạng thái cũ. Phiên không có sso_source mới bị loại kể cả khi trùng email. interactive cần thao tác người dùng sau logout hoặc đổi người. Xoay khóa phiên và CSRF khi đăng nhập.
+**R2.5 · Quản trị hệ thống.** API chỉ cho cấp InstanceAdmin khi liên kết đúng người đã đối soát, đang hoạt động và đã có mật khẩu dùng được. Không cấp mật khẩu tạm hoặc mở tự đặt lại. Đăng nhập quản trị cần grant, CSRF, mật khẩu CE và InstanceAdmin role 20. Tạo phiên quản trị riêng. Kiểm tra lại vai trò từng yêu cầu. Giữ đường cứu hộ trước khi đóng phiên quản trị cuối cùng.
+
+- Đọc trạng thái bằng GET `/api/company-sso/v1/session/`. Dùng một POST cùng URL để mở phiên với CSRF và next_path nội bộ. Máy chủ quyết định theo grant, `reauth_after` và phiên Django. Khi còn phiên, chỉ tiếp tục nếu cùng sid, người dùng, nguồn và phiên bản. Khi mất cookie Django, cho mở lại trong hạn grant hợp lệ. Khi phát hiện đổi phiên, từ chối lần gọi cũ và hủy trạng thái cũ. Sau logout hoặc đổi người, chờ người dùng chủ động đăng nhập. Xoay phiên và CSRF khi đăng nhập.
 - Mỗi request kiểm tra lại grant, sso_sid, sub, cặp ID, User, Identity, loại phiên, version, quyền hiện tại và hạn sớm nhất giữa D, hạn cục bộ và hạn phiên Django. Không cộng 10 phút mỗi lần gọi. Xử lý lệch sid trước khi ghi, không lưu lại session đã bị xóa. Giữ kiểm tra tệp từng lần tải, kể cả ảnh trong PDF. Không cấp URL công khai có thể dùng lại.
 
 ### R1.6 · Luồng CSRF giữa Web, Admin, API và Live
@@ -226,26 +244,26 @@ WebSocket kiểm tra Origin, grant và phiên khi mở kết nối. Thông đi�
 
 ### Web, Live và kết thúc phiên
 
-- Web phân biệt mất gateway với mất phiên Django. Chỉ thử lại GET an toàn một lần sau xác minh cùng người. 401 từ gateway khóa giao diện và mời đăng nhập lại bằng điều hướng cấp trang. Khi còn nội dung chưa đồng bộ, cảnh báo và cho người dùng xác nhận trước khi rời trang. Không hứa phục hồi bản nháp chưa lưu. Mỗi lần đổi danh tính, hết phiên hoặc logout phải dừng kết nối, hủy yêu cầu đang chờ, xóa dữ liệu lưu tạm của người dùng trong store và IndexedDB/Yjs, đồng thời bỏ qua phản hồi của phiên cũ. Kiểm tra lại phiên khi tab hoạt động trở lại, khi có mạng và khi khôi phục trang. Khi phát hiện đổi người, dừng giao diện cũ và tải lại. Không gửi context vào JavaScript.
+- Chỉ thử lại GET an toàn một lần sau khi xác minh cùng người. Khi hết phiên, khóa giao diện và cảnh báo nội dung chưa đồng bộ trước khi rời trang. Khi đổi người, hết phiên hoặc đăng xuất, dừng kết nối, hủy yêu cầu đang chờ, bỏ phản hồi cũ và xóa dữ liệu phiên khỏi store và IndexedDB/Yjs. Xác minh lại lúc kích hoạt tab, khôi phục trang hoặc có mạng trở lại. Không đưa context vào JavaScript.
 - Live kiểm tra đủ tám header gateway khi mở kết nối. Giữ trong bộ nhớ theo socket, chuyển chúng cùng đúng cookie web, CSRF và Origin chỉ cho Plane API nội bộ qua danh sách đích cố định. Không chuyển tới URL ảnh ngoài hoặc log. Kiểm tra `live-access` khi mở kết nối và định kỳ. Kiểm tra quyền xuất riêng theo R1.6. Ràng buộc user, project, page và read_only. `effective_until` lấy hạn sớm nhất như API. Viết bộ kiểm tra định kỳ để xác minh lại sau tối đa 55 giây và đóng chậm nhất ở giây 60 hoặc đúng hạn sớm hơn, kể cả khi API treo. Khi phát hiện mất quyền thì đóng kết nối và không tự kết nối lại bằng phiên cũ. Kiểm thử cold load và PDF có ảnh.
 
-**R1.2 · Giữ cơ chế cộng tác của PR #1.** Dùng luồng CE hiện có để đồng bộ Yjs, cập nhật tiêu đề và lưu tài liệu sau khoảng chờ 10 giây. Phần SSO chỉ bổ sung kiểm tra kết nối và phiên như trên. Các yêu cầu HTTP lưu trang vẫn chịu kiểm tra phiên, CSRF và quyền thông thường của API. Không thêm quy trình kiểm tra từng thay đổi trước khi gộp, lưu riêng từng người hoặc chờ DB xác nhận mới phát cho các máy khác.
+**R1.2 · Giữ cơ chế cộng tác của PR #1.** Giữ đồng bộ Yjs, cập nhật tiêu đề và lưu sau khoảng chờ 10 giây. Yêu cầu HTTP vẫn cần phiên, CSRF và quyền. Không tách hay xác minh từng thay đổi trước khi gộp.
 
-Trong khoảng chờ kiểm tra lại quyền, thay đổi từ một kết nối vừa bị thu hồi có thể đã vào tài liệu chung. Khi đó, việc đóng socket không tách được phần này khỏi lần lưu chung. Không đặt tiêu chí loại bỏ hồi tố những thay đổi đó. Kiểm thử theo cơ chế CE với hai người sửa cùng trang, sau đó kiểm tra hết hạn, thu hồi và mở lại kết nối.
+Nội dung đã gộp trong khoảng chờ kiểm tra có thể được lưu chung. Thử hai người cùng sửa, sau đó cho một người hết phiên, mất quyền và kết nối lại.
 
 - `POST /auth/sign-out/` dùng CSRF, Origin, grant và phiên web khớp. API thu hồi đúng context và sid qua mTLS, xóa phiên web, trả 204. Gateway xóa cookie riêng của Plane khi 204, đưa người dùng tới trang tĩnh đã đăng xuất. Phiên admin chung sid cũng mất hiệu lực. Đăng xuất riêng trang quản trị chỉ kết thúc phiên admin. Không gọi logout toàn Microsoft, Cloudflare hoặc Excel. Gateway đặt cookie đánh dấu đã thoát dành riêng cho host, chỉ để điều hướng về `/signed-out` trong trình duyệt cho đến khi người dùng bấm đăng nhập. Không dùng dấu này để cấp quyền. Chặn GET logout của OAuth2 Proxy. Nếu phiên web đã mất, không thu hồi một grant mới chỉ vì nhận yêu cầu trễ. Nếu revoke timeout, khóa giao diện, xóa phiên web cục bộ và yêu cầu Nginx xóa cookie gateway trên đúng phản hồi logout đã qua CSRF, báo chưa xác nhận đăng xuất toàn bộ, không tự đăng nhập. Vé bị sao chép trước đó có thể còn hiệu lực tới D nếu chưa thu hồi được. Khi nghi lộ vé, dùng khóa Identity khẩn cấp. Khi grant mất, 401 giữ trạng thái đã thoát. Thử chéo hai tab và trường hợp phản hồi đến muộn.
 
 **R1.4 · Thu hồi quyền khi nhân viên nghỉ việc.** Gỡ `Plane.Access`, khóa tài khoản và thu hồi phiên Microsoft theo quy trình Entra. Đối soát bằng `(tid, oid)` trên DB chính. Không xác định người dùng bằng email.
 
 - **Đã có Identity.** Dùng lệnh quản trị nội bộ có xem trước, xác nhận và audit. Trong cùng giao dịch, đặt `disabled_at`, cập nhật `reauth_after`, tăng `session_version`, xóa phiên web và quản trị, thu hồi lời mời đang mở mà người đó gửi hoặc nhận. Plane từ chối yêu cầu kế tiếp sau khi giao dịch hoàn tất. Live đóng khi phát hiện mất quyền, chậm nhất trong 60 giây hoặc khi hết hạn nếu sớm hơn. Không cần đợi Entra cập nhật quyền.
-- **Chưa có Identity.** Không thể khóa riêng người đó tại Plane. Trong thời gian Entra còn cấp vai trò hoặc vé đã cấp còn hiệu lực, người đó có thể hoàn tất đăng nhập và tạo tài khoản. Không tự động thêm vào workspace. Trong thời gian đối soát, quản trị viên không mời người đã nghỉ. Sau khi xác nhận Entra không còn cấp quyền và các lượt đăng nhập, vé cũ đã hết hiệu lực, tra lại đúng cặp ID. Nếu xuất hiện Identity thì áp dụng quy trình khóa ở trên. Không kết luận đã thu hồi chỉ vì lần tra đầu không có kết quả.
+- **Chưa có Identity.** Không thể khóa riêng người đó tại Plane. Khi Entra còn cấp quyền hoặc vé cũ còn hạn, họ có thể tạo tài khoản nhưng không tự gia nhập workspace. Tạm ngừng mời. Sau khi Entra cập nhật và các lượt đăng nhập cùng vé cũ đã hết hạn, tra lại cặp ID. Nếu có liên kết mới, thực hiện bước trên.
 - **Mở lại.** Chỉ áp dụng cho đúng người sau khi được xác nhận. Kiểm tra lại quyền Entra, xóa `disabled_at`, tăng phiên bản và đặt mốc mới theo R1.3. Yêu cầu đăng nhập mới, không khôi phục phiên hoặc lời mời cũ.
 
 ### R1.7 · Webhook nằm ngoài phạm vi SSO
 
-Giữ mã và hành vi webhook của Plane Community ở PR #1. Không thêm cờ SSO, chính sách riêng cho webhook, thay đổi cấu hình, luồng tạo tác vụ, gửi, thử lại hoặc ghi WebhookLog. Quy tắc chung về xác thực yêu cầu của người dùng vẫn áp dụng như với các chức năng CE khác. Không đưa mã phiên nội bộ của gateway vào dữ liệu ứng dụng.
+Giữ webhook của PR #1. Không thêm cờ, thay đổi cấu hình hay xử lý riêng theo SSO. Không đưa mã phiên vào dữ liệu ứng dụng.
 
-Trước khi chuyển, người vận hành kiểm tra thủ công webhook đang hoạt động và tác vụ gửi còn chờ hoặc đã hẹn thử lại. Nếu có, báo quản trị viên để rà soát riêng. Không thêm mã kiểm tra vào SSO, không tự tắt, xóa hay phát lại tác vụ. Khóa một tài khoản Plane không bảo đảm dừng webhook CE đã xếp hàng. Nhu cầu thay đổi hành vi này sẽ được xem xét trong phạm vi tích hợp riêng.
+Kiểm tra thủ công theo mục 4 của đặc tả. Khóa người dùng không bảo đảm hủy tác vụ CE đã xếp hàng.
 
 ### Theo dõi và kiểm tra trước khi phát hành
 
