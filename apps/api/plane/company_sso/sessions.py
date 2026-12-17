@@ -11,7 +11,7 @@ from .errors import SSOError
 from .models import Identity
 from .revocation import SessionRevoker
 
-EXPIRES_AT = "sso_expires_at"
+EXPIRES_AT = "sso_deadline"
 IDENTITY_ID = "sso_identity_id"
 VERSION = "sso_version"
 
@@ -46,11 +46,10 @@ def linked_identity(principal) -> Identity:
 
 def require_session(request, principal, *, admin=False, allow_expired=False) -> Identity:
     session = request.session
-    if (
-        not request.user.is_authenticated
-        or bool(session.get(ADMIN_SESSION_KEY)) != admin
-        or not session.get(IDENTITY_ID)
-    ):
+    if not request.user.is_authenticated or bool(session.get(ADMIN_SESSION_KEY)) != admin:
+        raise SSOError("NO_SESSION", 401)
+    if not session.get(IDENTITY_ID):
+        session.flush()
         raise SSOError("NO_SESSION", 401)
     if (
         not Identity.objects.using(DEFAULT_DB_ALIAS)

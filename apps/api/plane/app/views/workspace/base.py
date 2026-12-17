@@ -81,9 +81,7 @@ class WorkSpaceViewSet(BaseViewSet):
         )
 
     def create(self, request):
-        from plane.company_sso.lifecycle import required
-
-        if required():
+        if lifecycle.required():
             return Response(status=status.HTTP_403_FORBIDDEN)
         try:
             (DISABLE_WORKSPACE_CREATION,) = get_configuration_value(
@@ -155,8 +153,15 @@ class WorkSpaceViewSet(BaseViewSet):
                     status=status.HTTP_409_CONFLICT,
                 )
 
-    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
     def list(self, request, *args, **kwargs):
+        # The collection has no slug. get_queryset scopes every row to active
+        # membership, including an empty result for a newly linked account.
+        if lifecycle.required():
+            return super().list(request, *args, **kwargs)
+        return self._ce_list(request, *args, **kwargs)
+
+    @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    def _ce_list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
     # DRF's partial_update calls self.update(partial=True). Both verbs

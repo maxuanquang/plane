@@ -179,3 +179,11 @@ def test_change_of_person(client, actor, signed):
     result = client.get("/api/users/me/", HTTP_CF_ACCESS_JWT_ASSERTION=token)
     assert result.json()["code"] == "IDENTITY_CHANGED"
     assert client.get("/api/users/me/").json()["code"] == "NO_SESSION"
+
+
+def test_waiting_account(client, actor, workspace):
+    assert client.session["sso_deadline"] > timezone.now().timestamp()
+    for path in ("/api/workspaces/", "/api/users/me/workspaces/"):
+        result = client.get(path)
+        assert result.status_code == 200
+        assert result.json() == []
