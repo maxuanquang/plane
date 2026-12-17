@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { create, isCancel } from "axios";
 import { createSessionAdapter } from "./adapter.ts";
+import { displayNamePatch } from "./profile.ts";
 import { canApply, decideSession, Session } from "./session.ts";
 
 const active = { state: "active", redirect_to: "/demo" };
@@ -341,4 +342,9 @@ test("a page grant for another account locks the old tab", async () => {
   assert.equal(await session.verifyPage(signal, "a", "demo", "project", "page"), false);
   assert.equal(signal.aborted, true);
   assert.equal(session.status, "prompt");
+});
+
+test("profile updates send only the display name", () => {
+  const form = { display_name: "Mai", first_name: "Ignored", email: "example@corp.example", avatar_url: "private" };
+  assert.deepEqual(displayNamePatch(form), { display_name: "Mai" });
 });
