@@ -45,7 +45,10 @@ def test_boundary(client):
     assert classify("api/new/", "GET", "plane.app.views.user.base.UserEndpoint", "retrieve") == RouteKind.DENY
     assert client.get("/").status_code == 200
     response = client.get("/api/instances/")
-    assert response.json()["config"] == {"sso_required": True, "is_workspace_creation_disabled": True}
+    assert response.json() == {
+        "config": {"sso_required": True, "is_workspace_creation_disabled": True},
+        "instance": {},
+    }
     assert response.headers["Cache-Control"] == "private, no-store"
     assert client.get("/api/instances/", HTTP_CF_ACCESS_JWT_ASSERTION="").status_code == 401
     assert client.post("/api/workspaces/").status_code == 403
