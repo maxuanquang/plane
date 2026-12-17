@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import { safeFailure } from "./failure.ts";
+
 export type Invitation = {
   id: string;
   revision: number;
@@ -51,6 +53,11 @@ export function inboxState(state: "waiting" | "invited" | "active" | undefined, 
 export function invitationError(status?: number, code?: string) {
   if (status !== 409) return "failed";
   return code === "LINK_REQUIRED" ? "first_login" : "review";
+}
+
+export function invitationFailure(status?: number, data?: unknown) {
+  const details = safeFailure(data);
+  return { message: invitationError(status, details?.code), request_id: details?.request_id } as const;
 }
 
 // A synchronous lock also covers clicks before React renders disabled controls.

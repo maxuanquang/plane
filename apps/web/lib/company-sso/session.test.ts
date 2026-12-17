@@ -348,3 +348,72 @@ test("profile updates send only the display name", () => {
   const form = { display_name: "Mai", first_name: "Ignored", email: "example@corp.example", avatar_url: "private" };
   assert.deepEqual(displayNamePatch(form), { display_name: "Mai" });
 });
+test("link conflicts survive initial and interactive resets but clear after login", async () => {
+  const request_id = crypto.randomUUID();
+  const conflict = () =>
+    Response.json({ code: "LINK_REQUIRED", request_id, email: "private@corp.example" }, { status: 409 });
+  const { session } = device()(missing(), conflict(), conflict(), Response.json(active));
+  await session.check();
+  assert.equal(session.status, "prompt");
+  assert.deepEqual(session.failure, { code: "LINK_REQUIRED", request_id });
+  await session.login();
+  assert.deepEqual(session.failure, { code: "LINK_REQUIRED", request_id });
+  await session.login();
+  assert.equal(session.failure, undefined);
+});
+
+test("a session read never carries arbitrary strings into the prompt", async () => {
+  const { session } = device()(
+    Response.json({ code: "private@corp.example", request_id: "<unsafe>" }, { status: 409 })
+  );
+  await session.check();
+  assert.equal(session.status, "prompt");
+  assert.equal(session.failure, undefined);
+});
+
+for (const operation of ["GET", "resume"]) {
+  test(operation + " retains only safe server error details", async () => {
+    const details = { code: "LINK_REQUIRED", request_id: crypto.randomUUID() };
+    const prefix = operation === "resume" ? [expired()] : [];
+    const { session } = device()(...prefix, Response.json(details, { status: 409 }));
+    await session.check();
+    assert.deepEqual(session.failure, details);
+  });
+}
+
+test("a link conflict on a normal request locks the session and keeps its reference", async () => {
+  const { session } = device()(Response.json(active));
+  await session.check();
+  const data = { code: "LINK_REQUIRED", request_id: crypto.randomUUID() };
+  const client = create({
+    adapter: createSessionAdapter(session, "https://example.test", async (config) => ({
+      config,
+      status: 409,
+      statusText: "",
+      headers: {},
+      data,
+    })),
+  });
+  await assert.rejects(client.get("/api/users/me/"));
+  assert.equal(session.status, "prompt");
+  assert.deepEqual(session.failure, data);
+});
+
+test("an unlinked invitation recipient does not lock the sender's session", async () => {
+  const { session } = device()(Response.json(active));
+  await session.check();
+  const data = { code: "LINK_REQUIRED", request_id: crypto.randomUUID() };
+  const client = create({
+    adapter: createSessionAdapter(session, "https://example.test", async (config) => ({
+      config,
+      status: 409,
+      statusText: "",
+      headers: {},
+      data,
+    })),
+  });
+  const result = await client.post("/api/company-sso/v1/workspaces/team/invitations/", {});
+  assert.deepEqual(result.data, data);
+  assert.equal(session.status, "ready");
+  assert.equal(session.failure, undefined);
+});

@@ -13,14 +13,19 @@ import { useTranslation } from "@plane/i18n";
 import { useUser } from "@/hooks/store/user";
 import { AuthenticationWrapper } from "@/lib/wrappers/authentication-wrapper";
 import type { Invitation } from "@/lib/company-sso/invitations";
-import { inboxState, invitationDestination, invitationError, singleFlight } from "@/lib/company-sso/invitations";
+import { inboxState, invitationDestination, invitationFailure, singleFlight } from "@/lib/company-sso/invitations";
 import { companySession } from "@/services/company-sso.service";
 import { invitations } from "@/services/company-invitation.service";
+
+function failureFor(reason: unknown) {
+  const response = isAxiosError(reason) ? reason.response : undefined;
+  return invitationFailure(response?.status, response?.data);
+}
 
 export function useInvitationActions<T>(load: () => Promise<T[]>) {
   const [items, setItems] = useState<T[]>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<ReturnType<typeof invitationError>>();
+  const [error, setError] = useState<ReturnType<typeof invitationFailure>>();
   const [run] = useState(singleFlight);
   const { t } = useTranslation();
   const [refresh] = useState(
@@ -33,14 +38,13 @@ export function useInvitationActions<T>(load: () => Promise<T[]>) {
             if (action) await action();
             if (navigating) return;
           } catch (reason) {
-            const response = isAxiosError(reason) ? reason.response : undefined;
-            setError(invitationError(response?.status, response?.data?.code));
+            setError(failureFor(reason));
           }
           try {
             setItems(await load());
-          } catch {
+          } catch (reason) {
             setItems(undefined);
-            setError("failed");
+            setError((current) => current ?? failureFor(reason));
           } finally {
             setBusy(false);
           }
@@ -53,7 +57,13 @@ export function useInvitationActions<T>(load: () => Promise<T[]>) {
   }, [refresh]);
   const notice = error && (
     <p className="text-danger-primary" role="alert">
-      {error === "failed" ? t("something_went_wrong_please_try_again") : t(`company_invitations.${error}`)}
+      {error.message === "failed"
+        ? t("something_went_wrong_please_try_again")
+        : t(`company_invitations.${error.message}`)}
+      {error.message !== "failed" && <> {t("company_session.conflict")}</>}
+      {error.request_id && (
+        <span className="block break-all">{t("company_session.reference", { id: error.request_id })}</span>
+      )}
     </p>
   );
   return { items, busy, notice, refresh };

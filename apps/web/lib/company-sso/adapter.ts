@@ -57,12 +57,23 @@ export function createSessionAdapter(
         session.resetSession();
         throw new Error("Invalid session response");
       }
+      // Issuing an invitation may require the recipient to log in first.
+      // Elsewhere LINK_REQUIRED concerns the signed-in account itself.
+      const issuingInvitation =
+        method === "POST" &&
+        url.pathname.startsWith("/api/company-sso/v1/workspaces/") &&
+        url.pathname.endsWith("/invitations/");
+      if (local && response.status === 409 && !issuingInvitation && responseBody(response)?.code === "LINK_REQUIRED") {
+        session.resetSession(responseBody(response));
+        throw new Error("Session unavailable");
+      }
       if (local && response.status === 401) {
-        if (responseBody(response)?.code !== "SESSION_EXPIRED") {
-          session.resetSession();
+        const details = responseBody(response);
+        if (details?.code !== "SESSION_EXPIRED") {
+          session.resetSession(details);
           throw new Error("Session unavailable");
         }
-        await session.expired(ticket, method, retried);
+        await session.expired(ticket, method, retried, details);
         return dispatch(true);
       }
       // currentUser opts out of Axios status validation for the CE sign-in page.

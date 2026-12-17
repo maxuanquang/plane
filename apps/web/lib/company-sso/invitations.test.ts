@@ -78,3 +78,20 @@ test("SSO invitations require an explicit admin role in the chosen project even 
   assert.equal(canManageProjectInvitations(permissions, "second", "two"), false);
   assert.equal(canManageProjectInvitations(permissions, "unknown", "one"), false);
 });
+
+test("invitation failures retain valid references without revealing server text", async () => {
+  const { invitationFailure } = await import("./invitations.ts");
+  const request_id = crypto.randomUUID();
+  assert.deepEqual(invitationFailure(409, { code: "INVITE_CHANGED", request_id, email: "private" }), {
+    message: "review",
+    request_id,
+  });
+  assert.deepEqual(invitationFailure(409, { code: "LINK_REQUIRED", request_id: "bad" }), {
+    message: "first_login",
+    request_id: undefined,
+  });
+  assert.deepEqual(invitationFailure(503, { code: "IDENTITY_UNAVAILABLE", request_id }), {
+    message: "failed",
+    request_id,
+  });
+});

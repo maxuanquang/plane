@@ -11,17 +11,36 @@ import { useSWRConfig } from "swr";
 import { Button } from "@makeplane/propel/components/button";
 import { useTranslation } from "@plane/i18n";
 import { LogoSpinner } from "@/components/common/logo-spinner";
+import type { SessionFailure } from "@/lib/company-sso/failure";
 import { store } from "@/lib/store-context";
 import { enableSSO } from "@/services/company-sso.service";
 
 const interactive = "plane.sso.interactive";
 const blocked = "plane.sso.blocked";
 
-export function SessionPrompt({ status, retry }: { status: string; retry?: () => void }) {
+export function SessionPrompt({
+  status,
+  retry,
+  failure,
+}: {
+  status: string;
+  retry?: () => void;
+  failure?: SessionFailure;
+}) {
   const { t } = useTranslation();
   const pending = status === "pending";
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-canvas">
+      {failure && (
+        <p role="alert" className="max-w-md px-4 text-center text-primary">
+          {failure.code === "LINK_REQUIRED"
+            ? t("company_session.link_required")
+            : t("something_went_wrong_please_try_again")}
+          {failure.request_id && (
+            <span className="block break-all">{t("company_session.reference", { id: failure.request_id })}</span>
+          )}
+        </p>
+      )}
       {pending && <p role="alert">{t("company_session.pending")}</p>}
       {status === "out" && <p>{t("company_session.out")}</p>}
       <Button
@@ -48,6 +67,7 @@ export function CompanySession({ children }: { children: ReactNode }) {
   const [session] = useState(enableSSO);
   const pathname = usePathname().replace(/\/$/, "") || "/";
   const status = useSyncExternalStore(session.subscribe, () => session.status);
+  const failure = useSyncExternalStore(session.subscribe, () => session.failure);
   const verifying = useSyncExternalStore(session.subscribe, () => session.verifying);
   // Cover portals as well as the application shell. Keep editors and their
   // subscriptions mounted until the server decides whether this session is valid.
@@ -109,6 +129,7 @@ export function CompanySession({ children }: { children: ReactNode }) {
     if (redirect) window.location.replace(redirect);
   }, [redirect]);
   if (status === "loading" || redirect) return <LogoSpinner />;
-  if (status !== "ready") return <SessionPrompt status={status} retry={() => void session.logout()} />;
+  if (status !== "ready")
+    return <SessionPrompt status={status} failure={failure} retry={() => void session.logout()} />;
   return <>{children}</>;
 }

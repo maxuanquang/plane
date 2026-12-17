@@ -4,6 +4,9 @@
  * See the LICENSE file for details.
  */
 
+import { safeFailure } from "./failure.ts";
+import type { SessionFailure } from "./failure.ts";
+
 export type SessionInput = { code: string; seen: boolean; method: string; retried: boolean };
 export function decideSession({ code, seen, method, retried }: SessionInput) {
   if (method.toUpperCase() !== "GET" || retried) return "stop";
@@ -58,7 +61,11 @@ export class Session {
     const response = await this.send(ticket.generation, url);
     if (signal.aborted) return false;
     if (!response.ok) {
-      if (response.status === 401) this.resetSession();
+      if (response.status === 401 || response.status === 409) {
+        const details = await this.json(response).catch(() => undefined);
+        this.verify(ticket);
+        if (response.status === 401 || details?.code === "LINK_REQUIRED") this.resetSession(details);
+      }
       return false;
     }
     const grant = await this.json(response);
@@ -80,6 +87,7 @@ export class Session {
   private listeners = new Set<() => void>();
   status: Status = "loading";
   destination?: Destination;
+  failure?: SessionFailure;
   constructor(env: Environment) {
     this.env = env;
     this.marker = env.read();
@@ -109,6 +117,7 @@ export class Session {
     this.controller = new AbortController();
     this.csrf = "";
     this.destination = undefined;
+    this.failure = undefined;
     this.checking = undefined;
     this.resuming = undefined;
   }
@@ -131,10 +140,11 @@ export class Session {
     await this.resuming;
     return this.ticket();
   }
-  resetSession = () => {
+  resetSession = (details?: unknown) => {
     this.sync();
     if (this.status !== "ready" && this.status !== "loading") return;
     this.clear();
+    this.failure = safeFailure(details);
     this.mark("prompt");
     this.publish("prompt");
   };
@@ -176,13 +186,18 @@ export class Session {
     const response = await this.send(generation, "/auth/get-csrf-token/");
     const data = await this.json(response);
     this.assertCurrent(generation);
+    if (!response.ok) this.resetSession(data);
     if (!response.ok || typeof data.csrf_token !== "string" || !data.csrf_token) throw new Error("Invalid CSRF token");
     this.csrf = data.csrf_token;
   }
   private async accept(generation: number, response: Response) {
     const data = await this.json(response);
+    this.assertCurrent(generation);
+    if (!response.ok) {
+      this.resetSession(data);
+      throw new Error("Session unavailable");
+    }
     if (
-      !response.ok ||
       !["active", "invited", "waiting"].includes(data.state) ||
       typeof data.redirect_to !== "string" ||
       !/^\/[\w-]+(?:\/[\w-]+)*$/.test(data.redirect_to)
@@ -212,10 +227,10 @@ export class Session {
         if (generation === this.generation) this.resuming = undefined;
       }));
   }
-  async expired(ticket: Ticket, method: string, retried: boolean) {
+  async expired(ticket: Ticket, method: string, retried: boolean, details?: unknown) {
     this.verify(ticket);
     if (decideSession({ code: "SESSION_EXPIRED", seen: true, method, retried }) !== "resume") {
-      this.resetSession();
+      this.resetSession(details);
       throw new Error("Session expired");
     }
     if (ticket.revision === this.revision) await this.resume(ticket.generation);
@@ -227,14 +242,15 @@ export class Session {
       endpoint + "?next_path=" + encodeURIComponent(this.env.nextPath?.() ?? "/")
     );
     if (response.ok) return this.accept(generation, response);
-    const { code } = await this.json(response);
+    const details = await this.json(response);
+    const { code } = details;
     this.assertCurrent(generation);
     if (response.status === 401) {
       const action = decideSession({ code, seen: !!this.marker, method: "GET", retried: false });
       if (action === "initial") return this.open(generation, action);
       if (action === "resume") return revision === this.revision ? this.resume(generation) : undefined;
     }
-    this.resetSession();
+    this.resetSession(details);
   }
   check = () => {
     this.sync();
