@@ -89,6 +89,11 @@ LOGGING = {
             "handlers": ["console"],
             "propagate": False,
         },
+        "plane.company_sso.audit": {
+            "level": "DEBUG" if DEBUG else "INFO",
+            "handlers": ["console"],
+            "propagate": False,
+        },
         "plane.migrations": {
             "level": "DEBUG" if DEBUG else "INFO",
             "handlers": ["console"],
