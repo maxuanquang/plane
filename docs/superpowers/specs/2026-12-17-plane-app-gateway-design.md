@@ -2,7 +2,9 @@
 
 17/12/2026 · Chờ duyệt thiết kế · Chưa thay đổi dịch vụ hay quyền truy cập.
 
-**Quyết định đã chốt** — Dùng App Gateway cho đăng nhập Microsoft của Plane. Các ứng dụng đang chạy giữ nguyên mã nguồn, giao thức nhận danh tính và quyền hiện có. Nhân viên đủ điều kiện được tạo tài khoản Plane khi đăng nhập lần đầu. Quản trị viên vẫn phải mời họ vào workspace.
+**Nền mã nguồn đã chốt** — Viết mới phần SSO của Plane trên đúng mã sau khi hợp nhất [PR #1](https://github.com/maxuanquang/plane/pull/1), commit [bc2bcda](https://github.com/maxuanquang/plane/commit/bc2bcdaea6bed7ce7bc9ef8b9d0c459d438da833). Giữ cây công việc và loại công việc. PR #3 cung cấp mốc đối chiếu hành vi và dữ liệu đã triển khai. Đề xuất chỉ mang sang một tệp từ PR #3 là migration `company_sso.0001_initial` đã phát hành.
+
+**Kiến trúc đã chốt** — Dùng App Gateway cho đăng nhập Microsoft của Plane. Các ứng dụng đang chạy giữ nguyên mã nguồn, giao thức nhận danh tính và quyền hiện có. Nhân viên đủ điều kiện được tạo tài khoản Plane khi đăng nhập lần đầu. Quản trị viên vẫn phải mời họ vào workspace.
 
 **Đề xuất để duyệt** — Dùng vai trò `Plane.Access` gán trực tiếp cho từng nhân viên. Tách cấu hình và phiên của Plane trong App Gateway. Giữ khóa người dùng `(tid, oid)` của Plane. Giới hạn mỗi phiên ở cổng trong 10 phút như cấu hình gateway hiện có. Thêm một cột `reauth_after` trong bảng định danh của module SSO để vé cũ không mở lại được phiên sau khi quản trị viên mở khóa tài khoản. Chi phí là thêm một bộ kiểm tra phiên nội bộ và đôi lúc phải quay lại Microsoft để xác thực khi đang làm việc.
 
@@ -14,7 +16,16 @@ Dùng chung cách cấp quyền ứng dụng qua Microsoft Entra ID, bỏ kiểm
 
 Phạm vi gồm đường vào web, quản trị, API, tệp, cộng tác Live, xuất PDF, phiên, lời mời và thu hồi. Không chuyển ứng dụng khác, đổi cấu hình SSH, sửa tích hợp Microsoft dùng chung của Cloudflare, thay giao diện công việc, tự đồng bộ danh bạ hay cấp quyền quản trị từ vai trò Entra. Không dùng nhóm trả phí, email OTP hoặc liên kết công khai để thay vai trò. Chưa cho phép mở quyền nhân viên, merge hay triển khai trong lần duyệt tài liệu này.
 
-### Các phương án đã cân nhắc
+### Vì sao bắt đầu từ PR #1
+
+| Cách tổ chức mã | Lợi ích | Chi phí |
+| --- | --- | --- |
+| **Viết mới từ PR #1, đã chọn** | Mỗi thay đổi vào mã gốc phải có lý do riêng. Có thể đo chính xác phạm vi tùy chỉnh để nâng cấp CE. | Phải viết lại và kiểm thử phần cấp quyền, lời mời, phiên, tệp và cộng tác mà PR #1 chưa có. |
+| Sửa tiếp PR #3 | Tận dụng các mô-đun và kiểm thử đã có. | Mang theo 115 tệp đã sửa cùng 65 tệp đã thêm, phải tách phần phụ thuộc Cloudflare Access khỏi phần nghiệp vụ. |
+
+Nhánh viết mã phải tách từ `bc2bcda` trong worktree riêng. Bản thiết kế ở PR #4 vẫn gửi vào `preview` để người duyệt đọc cùng lịch sử. Khi đưa mã mới về `preview`, phải loại các thay đổi của PR #3 khỏi kết quả cuối cùng, kể cả những tệp mà nhánh mới chưa từng sửa. Chỉ mở PR tích hợp khi đã đối chiếu cây mã như [phụ lục](2026-12-17-plane-app-gateway-inventory.md) quy định. Không viết lại lịch sử nhánh chung, không hạ phiên bản dịch vụ hoặc cơ sở dữ liệu về PR #1.
+
+### Các phương án xác thực đã cân nhắc
 
 | Cách làm | Lợi ích | Hạn chế và quyết định |
 | --- | --- | --- |
@@ -22,7 +33,7 @@ Phạm vi gồm đường vào web, quản trị, API, tệp, cộng tác Live, 
 | **B · Bổ sung định danh riêng cho Plane** | Giữ nguyên khóa hiện có của Plane và giao thức ứng dụng khác. Có thể gỡ riêng Plane. | Cần thêm kiểm chứng nguồn danh tính và vòng đời phiên ở cổng. Đã chọn. |
 | Duy trì bộ xác minh Cloudflare Access cũ cùng gateway | Có thể tận dụng đường cũ | Hai nơi tính hạn phiên và quyết định quyền. Chỉ giữ bản phát hành cũ làm phương án quay lui. |
 
-Căn cứ đối chiếu là Plane `preview@4832afa`, PR #2 gồm tài liệu, PR #3 tại `9140d3b` chứa mã, và App Gateway `main@127e3e3`. Trong kho gateway, xem `config/nginx/snippets/{auth,identity,oauth,logout}.conf`, `config/oauth2-proxy/oauth2-proxy.cfg.example`, `deploy/ubuntu/excel.compose.yaml` và `docs/operations/app-onboarding.md`. Cấu hình gốc chỉ chuyển năm trường, lọc cookie ứng dụng và tắt chuyển Authorization. Plane cần thêm cookie phiên, CSRF và kết nối WebSocket.
+Mốc đối chiếu gồm Plane `preview@4832afa` sau khi hợp nhất tài liệu PR #2, bản SSO cũ `9140d3b` của PR #3 và App Gateway `main@127e3e3`. Trong kho gateway, xem `config/nginx/snippets/{auth,identity,oauth,logout}.conf`, `config/oauth2-proxy/oauth2-proxy.cfg.example`, `deploy/ubuntu/excel.compose.yaml` và `docs/operations/app-onboarding.md`. Cấu hình gốc chỉ chuyển năm trường, lọc cookie ứng dụng và tắt chuyển Authorization. Plane cần thêm cookie phiên, CSRF và kết nối WebSocket.
 
 ## 2. Ai được vào và sẽ thấy gì
 
@@ -64,7 +75,7 @@ flowchart LR
 
 - **App Gateway** sở hữu đăng nhập, kiểm tra role, xác minh token và cấp mã tham chiếu phiên. Đề xuất một cấu hình triển khai tùy chọn theo mẫu Excel, dùng cùng kho mã, ảnh cơ sở và đăng ký Entra. Riêng Plane có Nginx, OAuth2 Proxy, Redis, bí mật cookie, thông tin xác thực dịch vụ và bộ kiểm tra riêng. Không khởi động lại các dịch vụ app khác khi cập nhật Plane. Phân bổ giới hạn CPU, RAM, kết nối, dung lượng Redis và đo tải trước khi dùng chung máy.
 - **Plane** chỉ nhận thông tin qua tuyến nội bộ. API xác nhận mã phiên qua kết nối TLS xác thực hai chiều (mTLS), rồi mới cho phép tạo hoặc dùng phiên Django. Mã này cho phép kiểm tra lại kết nối Live sau khi đã nâng cấp WebSocket mà không chuyển token Microsoft qua Plane. Không cho Web, Live hoặc worker truy cập trực tiếp kho phiên gateway.
-- **Hạ tầng** chỉ đưa cổng Nginx của Plane ra loopback cho Tunnel. Caddy, API, Live, OAuth2 Proxy, Redis và đường kiểm tra nội bộ không công bố cổng ra máy chủ. Gỡ đường tới cổng Caddy cũ khi chuyển. Mạng Docker riêng, chỉ cặp dịch vụ cần liên lạc mới dùng chung mạng. Giữ kiểm tra ở Caddy và API cho truy cập trực tiếp, thu hẹp trusted proxies. Không dùng IP làm bằng chứng danh tính người dùng.
+- **Hạ tầng** chỉ đưa cổng Nginx của Plane ra loopback cho Tunnel. Caddy, API, Live, OAuth2 Proxy, Redis và đường kiểm tra nội bộ không công bố cổng ra máy chủ. Gỡ đường tới cổng Caddy cũ khi chuyển. Mạng Docker riêng, chỉ cặp dịch vụ cần liên lạc mới dùng chung mạng. Thiết lập kiểm tra ở Caddy và API cho truy cập trực tiếp, thu hẹp trusted proxies. Không dùng IP làm bằng chứng danh tính người dùng.
 
 ### Tương thích ngược có thể kiểm chứng
 
@@ -83,11 +94,13 @@ Theo `config/nginx/snippets/excel-routes.conf`, tuyến sử dụng chấp nhậ
 
 **Điều kiện chuyển** — Có bản phát hành tương thích của hai kho, chứng cứ kiểm thử Docker trên Ubuntu riêng, bản sao lưu đã kiểm tra khôi phục, danh sách cấu hình và quyền trước/sau, đường quản trị cứu hộ qua SSH hoạt động. Kiểm tra định danh quản trị bằng đúng cặp ID, phiên quản trị, danh sách lời mời cũ, thành viên mồ côi, email trùng, hàng đợi và tác vụ gửi. Ghi mốc đối chiếu ID, số lượng và quyền trên người dùng, workspace, dự án, công việc, cây, loại công việc và tệp. Chặn chuyển nếu còn sai lệch.
 
+**Điều kiện bảo toàn quyền quản trị** — Trước khi chuyển, kiểm tra email do Access trả cho bản cũ, email trong Plane và UPN đã xác minh từ Entra cho cùng cặp `(tid, oid)` của quản trị viên. Sau khi bỏ khoảng trắng ngoài và chuyển chữ thường, ba giá trị phải trùng nhau. Nếu khác hoặc thiếu dữ kiện, giữ nguyên hệ thống đang chạy và dừng chuyển đổi. Không tự đổi email rồi đổi ngược khi quay lui. Bất kỳ yêu cầu đổi địa chỉ nào phải được xử lý riêng trước khi thử lại. Áp dụng cùng nguyên tắc đối soát cho các liên kết đang hoạt động thuộc đợt chuyển.
+
 **Trạng thái chuyển an toàn** — Khóa lưu lượng Plane và đóng Live, dừng ghi và tác vụ liên quan. Không chạy lẫn bản cũ và mới. Vô hiệu phiên web và quản trị cũ, bật bản mới bắt buộc gateway, kiểm tra origin cũ đã đóng. Đưa Tunnel riêng của Plane qua gateway giới hạn quản trị trước khi bỏ Access riêng của Plane. Kiểm tra lại từ bên ngoài, kể cả đường cũ và từ mạng nội bộ. Chỉ mở cho danh sách nhân viên sau kiểm tra và phê duyệt riêng. Không sửa tích hợp Access dùng chung hay xóa trường được app khác sử dụng.
 
-**Quay lui** — Khi sai người, lộ dữ liệu, quản trị viên bị chặn, ảnh hưởng app khác hoặc mất kiểm soát phiên, khóa host Plane trước. Thu hồi grant và phiên Plane, đóng Live, dừng tác vụ gửi và đối chiếu lời mời phát sinh. Giữ lịch sử, đóng lời mời còn mở theo quy trình có nhật ký trước khi khôi phục bản cũ. Khôi phục Access giới hạn quản trị và xác nhận chặn người khác trước khi trả Tunnel về bản cũ `required` và cấu hình tương ứng. Chỉ rút role, assignment, callback và bí mật riêng của Plane sau khi xác nhận không còn phụ thuộc. Không tự phục hồi đè PostgreSQL, hạ migration hoặc chuyển `off` để xử lý sự cố.
+**Quay lui** — Khi sai người, lộ dữ liệu, quản trị viên bị chặn, ảnh hưởng app khác hoặc mất kiểm soát phiên, khóa host Plane trước. Thu hồi grant và phiên Plane, đóng Live, dừng tác vụ gửi và đối chiếu lời mời phát sinh. Giữ lịch sử, giữ các lời mời cũ còn hiệu lực. Chỉ đóng các lời mời phát sinh có rủi ro đã xác nhận theo quy trình có nhật ký. Không mở lại lời mời đã nhận, hết hạn hoặc bị thu hồi. Khôi phục Access giới hạn quản trị và xác nhận chặn người khác trước khi trả Tunnel về bản cũ `required` và cấu hình tương ứng. Chỉ rút role, assignment, callback và bí mật riêng của Plane sau khi xác nhận không còn phụ thuộc. Không tự phục hồi đè PostgreSQL, hạ migration hoặc chuyển `off` để xử lý sự cố.
 
-**Nâng cấp** — Giữ mã cổng trong kho gateway. Plane gom giao tiếp vào `company_sso`, một bộ chuyển đổi Live và lớp quản lý phiên web. Không tạo nhánh sửa riêng cho từng phiên bản CE. Đối chiếu đường dẫn, hành động, quyền, cookie, hợp đồng Live, luồng tệp và hook trước mỗi lần cập nhật. Chỉ rút hook khi kiểm thử chứng minh cả `off` và `required` vẫn đúng. Đường mới mặc định bị từ chối đến khi được phân loại. Không tự cập nhật dấu kiểm tra danh sách route để vượt CI. Xem điều kiện theo tệp ở phụ lục.
+**Nâng cấp** — Giữ mã cổng trong kho gateway. Plane gom giao tiếp vào `company_sso`, một bộ chuyển đổi Live và lớp quản lý phiên web. Không tạo nhánh sửa riêng cho từng phiên bản CE. Đối chiếu đường dẫn, hành động, quyền, cookie, hợp đồng Live, luồng tệp và hook trước mỗi lần cập nhật. Mỗi điểm sửa mã PR #1 phải ghi rõ lý do, phương án dùng cơ chế mở rộng sẵn có, kiểm thử tương ứng và điều kiện gỡ bỏ. Dùng PR #1 làm chuẩn so sánh hành vi `off`. Đường mới mặc định bị từ chối đến khi được phân loại. Không tự cập nhật dấu kiểm tra danh sách route để vượt CI. Xem điều kiện theo tệp ở phụ lục.
 
 ## 5. Điều kiện nghiệm thu
 
@@ -95,12 +108,13 @@ Tất cả là yêu cầu kiểm thử cho bản triển khai tương lai. Chưa
 
 | Nhóm | Bằng chứng bắt buộc |
 | --- | --- |
+| Nền mã | Xác minh commit khởi điểm và danh sách thay đổi so với PR #1. Đối chiếu cả 180 đường dẫn PR #3 trong kết quả tích hợp. Không còn mã xác thực Access cũ. Kiểm tra cây, độ sâu, loại công việc và quyền cấu hình trong cả hai chế độ. |
 | Tương thích | Chạy kiểm thử gateway mặc định và Excel khi tắt và bật cấu hình Plane. Thử ma trận trên, nhiều role theo thứ tự khác, tên gần giống, logout hai chiều, chủ dữ liệu cũ, SSH và ứng dụng ngoài gateway. Đối chiếu cấu hình đã render và từng header. |
 | Danh tính | Token thật của môi trường thử đúng phiên bản, sai issuer/audience/nonce/role/tenant, khóa đổi, tài khoản không có mail, UPN đổi, email tái cấp, trùng ID, hai tab đăng nhập đồng thời. Không rò token ở callback, lỗi, log hay upstream. |
 | Phân quyền | Chạy lại cả 14 trường hợp ở [mục 8 đặc tả cũ](2026-12-17-microsoft-sso-design.md), thay nhóm bằng role và JWT Access bằng phiên gateway. Giữ nguyên yêu cầu về workspace, dự án, lời mời, tệp, tác vụ, tranh chấp đồng thời và quản trị. |
 | Phiên | Thử hết hạn khi đang gõ, đăng xuất chậm, đổi người giữa hai tab, offline, mất Redis, hết hạn chứng thư, lỗi DNS, timeout, thu hồi khi mở Live, PDF có ảnh và tải tệp. Đo từ lúc khóa cục bộ đến yêu cầu kế tiếp và đóng Live trong 60 giây. |
 | Thu hồi Entra | Thử bỏ role, khóa tài khoản, thu hồi phiên Microsoft riêng biệt. Đo đến khi yêu cầu cũ và xác thực lại đều bị từ chối. Mục tiêu bỏ role hoặc khóa tài khoản trong 15 phút, vượt mức thì chưa mở rộng. Thu hồi phiên Microsoft đơn thuần có thể vẫn cho phép đăng nhập mới khi người đó còn quyền. |
-| Nâng cấp và hồi phục | Cài mới, cập nhật từ PR #3 có dữ liệu, CE tắt SSO, đổi phiên bản CE, route chưa xét, diễn tập quay lui và so dữ liệu theo ID. Thử lưu, tải, tải lại, truy cập chéo và gián đoạn mạng. |
+| Nâng cấp và hồi phục | Cài mới, nâng cấp từ DB PR #1 chưa có SSO và DB PR #3 đã có dữ liệu, CE tắt SSO, đổi phiên bản CE, route chưa xét, diễn tập quay lui và so dữ liệu theo ID. Thử lưu, tải, tải lại, truy cập chéo và gián đoạn mạng. |
 | Chất lượng vận hành | Đo độ trễ p95, tải Redis, CPU/RAM, số kết nối Live và lỗi khi 30 người dùng cùng thao tác. So với mốc trước thay đổi của Plane và Excel. Điều tra mọi 5xx, lỗi chéo hoặc suy giảm đáng kể trước khi duyệt. |
 
 Người triển khai chọn thư viện, cấu trúc mã nội bộ, cách đóng gói và công cụ kiểm thử trong các ràng buộc trên. Thay đổi khóa định danh, mô hình cấp quyền, cách tin cậy phiên hoặc tác động ứng dụng khác phải được duyệt lại.
