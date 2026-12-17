@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+import json
 from dataclasses import replace
 from datetime import timedelta
 from io import StringIO
+from os import geteuid
 from uuid import uuid4
 
 import pytest
@@ -34,11 +36,26 @@ def session_store(identity):
 
 
 def preview(action, identity, *options):
+    args = (
+        action,
+        str(identity.pk),
+        "--tenant-id",
+        str(identity.tenant_id),
+        "--object-id",
+        str(identity.object_id),
+        "--operator-id",
+        str(uuid4()),
+        *options,
+    )
     output = StringIO()
-    call_command("sso_identity", action, str(identity.pk), *options, stdout=output)
-    status, token = output.getvalue().split()
-    assert status == "ready"
-    return token
+    call_command("sso_identity", *args, stdout=output)
+    details = json.loads(output.getvalue())
+    assert details["status"] == "ready"
+    return (*args, "--apply", "--request-id", details["request_id"], "--expected", details["expected"]), details
+
+
+def apply(args):
+    call_command("sso_identity", *args, stdout=StringIO())
 
 
 def test_disable_enable_and_late_write(principal, workspace):
@@ -57,7 +74,7 @@ def test_disable_enable_and_late_write(principal, workspace):
     session_store(other).save()
 
     assert SessionRevoker.disable(identity.pk, "operator_disabled", "operator") == 1
-    SessionRevoker.reconcile(identity.pk, "enable", preview("enable", identity), None)
+    apply(preview("enable", identity)[0])
     identity.refresh_from_db()
     assert identity.disabled_at is None
     assert identity.session_version == 3
@@ -81,7 +98,7 @@ def test_verified_email_change_commits_revocation(principal):
     assert identity.user.email == principal.email
 
     email = "changed@corp.example"
-    SessionRevoker.reconcile(identity.pk, "change-email", preview("change-email", identity, "--email", email), email)
+    apply(preview("change-email", identity, "--email", email)[0])
     assert IdentityService.resolve(replace(principal, email=email)).pk == identity.pk
 
 
@@ -97,7 +114,7 @@ def test_reassigned_address_requires_retirement(principal):
     assert Session.objects.filter(pk=existing_session.session_key).exists()
 
     SessionRevoker.disable(identity.pk, "operator_disabled", "operator")
-    SessionRevoker.reconcile(identity.pk, "retire-email", preview("retire-email", identity), None)
+    apply(preview("retire-email", identity)[0])
     identity.refresh_from_db()
     assert identity.disabled_at is not None
     assert identity.user.email.endswith(".invalid")
@@ -107,10 +124,10 @@ def test_reassigned_address_requires_retirement(principal):
 def test_change_email_rechecks_preview(principal):
     identity = IdentityService.resolve(principal)
     email = "changed@corp.example"
-    token = preview("change-email", identity, "--email", email)
+    args, _ = preview("change-email", identity, "--email", email)
     SessionRevoker.disable(identity.pk, "operator_disabled", "operator")
     with pytest.raises(CommandError, match="conflict"):
-        call_command("sso_identity", "change-email", str(identity.pk), "--email", email, "--apply", "--expected", token)
+        apply(args)
     identity.refresh_from_db()
     assert identity.user.email == principal.email
     assert identity.disabled_at is not None
@@ -119,12 +136,55 @@ def test_change_email_rechecks_preview(principal):
 def test_change_email_rechecks_destination(principal):
     identity = IdentityService.resolve(principal)
     email = "changed@corp.example"
-    token = preview("change-email", identity, "--email", email)
+    args, _ = preview("change-email", identity, "--email", email)
     IdentityService.resolve(replace(principal, object_id=uuid4(), email=email))
 
     with pytest.raises(CommandError, match="conflict"):
-        call_command("sso_identity", "change-email", str(identity.pk), "--email", email, "--apply", "--expected", token)
+        apply(args)
     identity.refresh_from_db()
     assert identity.user.email == principal.email
     assert identity.disabled_at is None
     assert identity.session_version == 1
+
+
+def test_preview_confirms_account_and_masks_destination(principal, caplog):
+    identity = IdentityService.resolve(principal)
+    email = "private-destination@corp.example"
+    args, details = preview("change-email", identity, "--email", email)
+
+    assert details["action"] == "change-email"
+    assert details["identity_id"] == str(identity.pk)
+    assert details["user_id"] == str(identity.user_id)
+    assert details["tenant_id"] == str(principal.tenant_id)
+    assert details["object_id"] == str(principal.object_id)
+    assert details["state"] == "enabled"
+    assert details["session_version"] == identity.session_version
+    assert details["destination"] == "***@corp.example"
+    assert email not in json.dumps(details)
+
+    apply(args)
+    record = caplog.records[-1]
+    event = json.loads(record.getMessage().removeprefix("Company SSO audit "))
+    assert event["utc"].endswith("+00:00")
+    assert event["action"] == "change-email"
+    assert event["reason"] == "administrative_reconciliation"
+    assert event["result"] == "applied"
+    assert event["identity_id"] == str(identity.pk)
+    assert event["user_id"] == str(identity.user_id)
+    assert event["operator_id"] == details["operator_id"]
+    assert event["operator_uid"] == geteuid()
+    assert event["request_id"] == details["request_id"]
+    for sensitive in (principal.email, email, details["expected"], str(principal.object_id), str(principal.tenant_id)):
+        assert sensitive not in record.getMessage()
+
+
+@pytest.mark.parametrize("option", ["--operator-id", "--tenant-id", "--object-id", "--request-id"])
+def test_apply_rejects_different_confirmation_reference(principal, option):
+    identity = IdentityService.resolve(principal)
+    args, _ = preview("disable", identity)
+    changed_args = list(args)
+    changed_args[changed_args.index(option) + 1] = str(uuid4())
+    with pytest.raises(CommandError, match="conflict"):
+        apply(changed_args)
+    identity.refresh_from_db()
+    assert identity.disabled_at is None

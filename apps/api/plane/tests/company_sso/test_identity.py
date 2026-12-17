@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from io import StringIO
@@ -131,18 +132,33 @@ def test_changed_email_stops_existing_identity(principal):
 
 def test_command_requires_fresh_preview(principal):
     user = User.objects.create(username="legacy", email=principal.email)
-    args = ("link", str(user.pk), str(principal.tenant_id), str(principal.object_id))
+    args = ("link", str(user.pk), str(principal.tenant_id), str(principal.object_id), "--operator-id", str(uuid4()))
     output = StringIO()
     call_command("sso_identity", *args, stdout=output)
-    status, expected = output.getvalue().split()
-    assert status == "new"
+    details = json.loads(output.getvalue())
+    assert details["status"] == "new"
+    assert details["state"] == "unlinked"
+    assert details["user_id"] == str(user.pk)
+    assert details["object_id"] == str(principal.object_id)
+    assert details["tenant_id"] == str(principal.tenant_id)
     assert not Identity.objects.exists()
     User.objects.filter(pk=user.pk).update(email="other@corp.example")
     with pytest.raises(CommandError, match="conflict"):
-        call_command("sso_identity", *args, "--apply", "--expected", expected)
+        call_command(
+            "sso_identity", *args, "--apply", "--request-id", details["request_id"], "--expected", details["expected"]
+        )
     assert not Identity.objects.exists()
     output = StringIO()
     call_command("sso_identity", *args, stdout=output)
-    _, expected = output.getvalue().split()
-    call_command("sso_identity", *args, "--apply", "--expected", expected, stdout=StringIO())
+    details = json.loads(output.getvalue())
+    call_command(
+        "sso_identity",
+        *args,
+        "--apply",
+        "--request-id",
+        details["request_id"],
+        "--expected",
+        details["expected"],
+        stdout=StringIO(),
+    )
     assert Identity.objects.get().user_id == user.pk

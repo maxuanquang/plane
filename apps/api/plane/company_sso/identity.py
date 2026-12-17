@@ -3,7 +3,7 @@
 # See the LICENSE file for details.
 
 import json
-import logging
+from os import geteuid
 from uuid import UUID, uuid4
 
 from django.db import DEFAULT_DB_ALIAS, IntegrityError, transaction
@@ -15,12 +15,11 @@ from plane.db.models import Profile, User
 from plane.db.models.user import get_default_onboarding
 
 from .access import VerifiedPrincipal
+from .audit import audit_event
 from .errors import SSOError
 from .locks import LockKeys, lock_rows
 from .models import Identity
-from .revocation import SessionRevoker
-
-logger = logging.getLogger(__name__)
+from .revocation import ReconciliationConfirmation, SessionRevoker
 
 
 def _eligible(user: User) -> bool:
@@ -124,7 +123,17 @@ class IdentityService:
         return identity
 
     @staticmethod
-    def link(user_id: UUID, tenant_id: UUID, object_id: UUID, *, expected: str | None) -> str:
+    def link(
+        user_id: UUID,
+        tenant_id: UUID,
+        object_id: UUID,
+        *,
+        expected: str | None,
+        confirmation: ReconciliationConfirmation | None = None,
+    ) -> str | dict:
+        operator_uid = geteuid()
+        if confirmation and (tenant_id, object_id) != (confirmation.tenant_id, confirmation.object_id):
+            return "conflict"
         try:
             with transaction.atomic(using=DEFAULT_DB_ALIAS):
                 identities = Identity.objects.using(DEFAULT_DB_ALIAS)
@@ -160,25 +169,45 @@ class IdentityService:
                         user.email,
                         user.updated_at,
                         [(row.pk, row.session_version) for row in links],
+                        (confirmation.operator_id, confirmation.request_id, operator_uid) if confirmation else None,
                     ),
                     default=str,
                 )
                 token = salted_hmac("company_sso.identity.link", snapshot, algorithm="sha256").hexdigest()
                 if expected is None:
-                    return f"{status} {token}"
+                    if confirmation is None:
+                        return f"{status} {token}"
+                    return {
+                        "status": status,
+                        "action": "link",
+                        "identity_id": links[0].pk if links else None,
+                        "user_id": user_id,
+                        "tenant_id": tenant_id,
+                        "object_id": object_id,
+                        "state": "enabled" if links else "unlinked",
+                        "session_version": links[0].session_version if links else None,
+                        "destination": None,
+                        "operator_id": confirmation.operator_id,
+                        "request_id": confirmation.request_id,
+                        "expected": token,
+                    }
                 if not constant_time_compare(expected, token):
                     return "conflict"
-                if status == "new":
-                    identity = identities.create(user_id=user_id, tenant_id=tenant_id, object_id=object_id)
-                    audit_reference = salted_hmac(
-                        "company_sso.identity.audit", str(identity.pk), algorithm="sha256"
-                    ).hexdigest()
-                    transaction.on_commit(
-                        lambda: logger.warning(
-                            "Company SSO administrative identity link created [%s]", audit_reference
-                        ),
-                        using=DEFAULT_DB_ALIAS,
-                    )
+                identity = (
+                    identities.create(user_id=user_id, tenant_id=tenant_id, object_id=object_id)
+                    if status == "new"
+                    else links[0]
+                )
+                audit_event(
+                    action="link",
+                    reason="administrative_reconciliation",
+                    result=status,
+                    request_id=confirmation.request_id if confirmation else uuid4(),
+                    identity_id=identity.pk,
+                    user_id=user_id,
+                    operator_id=confirmation.operator_id if confirmation else None,
+                    operator_uid=operator_uid,
+                )
                 return status
         except IntegrityError as error:
             if not _unique_violation(error):

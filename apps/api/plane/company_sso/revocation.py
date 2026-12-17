@@ -3,9 +3,9 @@
 # See the LICENSE file for details.
 
 import json
-import logging
+from dataclasses import dataclass
 from os import geteuid
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -19,10 +19,17 @@ from plane.db.models import User
 from plane.db.models.session import Session
 
 from .access import VerifiedPrincipal
+from .audit import audit_event
 from .locks import LockKeys, lock_rows
 from .models import Identity, Invitation
 
-logger = logging.getLogger(__name__)
+
+@dataclass(frozen=True)
+class ReconciliationConfirmation:
+    tenant_id: UUID
+    object_id: UUID
+    operator_id: UUID
+    request_id: UUID
 
 
 class ReconciliationConflict(ValueError):
@@ -39,19 +46,6 @@ def _lock_account(identity_id: UUID) -> tuple[Identity, User]:
     if identity is None or user is None or identity.user_id != user.pk:
         raise ReconciliationConflict("conflict")
     return identity, user
-
-
-def _audit(identity: Identity, action: str, actor: str, reason: str) -> None:
-    def digest(label, value):
-        return salted_hmac(f"company_sso.revocation.{label}", value, algorithm="sha256").hexdigest()
-
-    account_ref = digest("identity", str(identity.pk))
-    actor_ref = digest("actor", actor)
-    reason_ref = digest("reason", reason)
-    transaction.on_commit(
-        lambda: logger.warning("Company SSO %s [%s] actor=%s reason=%s", action, account_ref, actor_ref, reason_ref),
-        using=DEFAULT_DB_ALIAS,
-    )
 
 
 def _set_disabled(identity: Identity, disabled_at) -> None:
@@ -107,13 +101,25 @@ def _destination(identity: Identity, user: User, action: str, email: str | None)
     return destination
 
 
-def _reconcile(identity_id: UUID, action: str, expected: str | None, email: str | None) -> str:
+def _reconcile(
+    identity_id: UUID,
+    action: str,
+    expected: str | None,
+    email: str | None,
+    confirmation: ReconciliationConfirmation,
+) -> dict:
+    operator_uid = geteuid()
     with transaction.atomic(using=DEFAULT_DB_ALIAS):
         identity, user = _lock_account(identity_id)
+        if (identity.tenant_id, identity.object_id) != (confirmation.tenant_id, confirmation.object_id):
+            raise ReconciliationConflict("conflict")
         destination = _destination(identity, user, action, email)
         snapshot = json.dumps(
             (
                 action,
+                confirmation.operator_id,
+                confirmation.request_id,
+                operator_uid,
                 destination,
                 identity.pk,
                 identity.tenant_id,
@@ -131,7 +137,20 @@ def _reconcile(identity_id: UUID, action: str, expected: str | None, email: str 
         )
         token = salted_hmac("company_sso.identity.reconcile", snapshot, algorithm="sha256").hexdigest()
         if expected is None:
-            return token
+            return {
+                "status": "ready",
+                "action": action,
+                "identity_id": identity.pk,
+                "user_id": user.pk,
+                "tenant_id": identity.tenant_id,
+                "object_id": identity.object_id,
+                "state": "disabled" if identity.disabled_at else "enabled",
+                "session_version": identity.session_version,
+                "destination": f"***@{destination.rsplit('@', 1)[-1]}" if destination else None,
+                "operator_id": confirmation.operator_id,
+                "request_id": confirmation.request_id,
+                "expected": token,
+            }
         if not constant_time_compare(expected, token):
             raise ReconciliationConflict("conflict")
 
@@ -141,8 +160,24 @@ def _reconcile(identity_id: UUID, action: str, expected: str | None, email: str 
             User.objects.using(DEFAULT_DB_ALIAS).filter(pk=user.pk).update(email=destination, updated_at=timezone.now())
         if action in {"enable", "change-email"}:
             _set_disabled(identity, None)
-        _audit(identity, action, f"uid:{geteuid()}", "administrative_reconciliation")
-        return token
+        audit_event(
+            action=action,
+            reason="administrative_reconciliation",
+            result="applied",
+            request_id=confirmation.request_id,
+            identity_id=identity.pk,
+            user_id=user.pk,
+            operator_id=confirmation.operator_id,
+            operator_uid=operator_uid,
+        )
+        return {"status": "applied", "request_id": confirmation.request_id}
+
+
+def _operator_uuid(actor: str) -> UUID | None:
+    try:
+        return UUID(actor)
+    except ValueError:
+        return None
 
 
 class SessionRevoker:
@@ -151,7 +186,18 @@ class SessionRevoker:
         with transaction.atomic(using=DEFAULT_DB_ALIAS):
             identity, _ = _lock_account(identity_id)
             count = _disable(identity)
-            _audit(identity, "disable", actor, reason)
+            audit_event(
+                action="disable",
+                reason=reason
+                if reason in {"operator_disabled", "offboarding", "security_review"}
+                else "internal_revocation",
+                result="applied",
+                request_id=uuid4(),
+                identity_id=identity.pk,
+                user_id=identity.user_id,
+                operator_id=_operator_uuid(actor),
+                operator_uid=geteuid(),
+            )
             return count
 
     @staticmethod
@@ -164,19 +210,28 @@ class SessionRevoker:
                 and (user.email or "").strip().lower() != principal.email
             ):
                 _disable(identity)
-                _audit(identity, "disable", "verified_login", "email_changed")
+                audit_event(
+                    action="disable",
+                    reason="email_changed",
+                    result="applied",
+                    request_id=uuid4(),
+                    identity_id=identity.pk,
+                    user_id=identity.user_id,
+                )
 
     @staticmethod
-    def preview(identity_id: UUID, action: str, email: str | None) -> str:
+    def preview(identity_id: UUID, action: str, email: str | None, *, confirmation: ReconciliationConfirmation) -> dict:
         try:
-            return _reconcile(identity_id, action, None, email)
+            return _reconcile(identity_id, action, None, email, confirmation)
         except ValidationError as error:
             raise ReconciliationConflict("conflict") from error
 
     @staticmethod
-    def reconcile(identity_id: UUID, action: str, expected: str, email: str | None) -> None:
+    def reconcile(
+        identity_id: UUID, action: str, expected: str, email: str | None, *, confirmation: ReconciliationConfirmation
+    ) -> None:
         try:
-            _reconcile(identity_id, action, expected, email)
+            _reconcile(identity_id, action, expected, email, confirmation)
         except ValidationError as error:
             raise ReconciliationConflict("conflict") from error
         except IntegrityError as error:
