@@ -18,6 +18,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 
 # Module imports
+from plane.company_sso.assets import asset_endpoint, upload_data
 from ..base import BaseAPIView
 from plane.db.models import (
     DraftIssue,
@@ -238,6 +239,7 @@ class UserAssetsV2Endpoint(BaseAPIView):
             return
         return
 
+    @asset_endpoint
     def post(self, request):
         # get the asset key
         name = sanitize_filename(request.data.get("name")) or "unnamed"
@@ -285,10 +287,7 @@ class UserAssetsV2Endpoint(BaseAPIView):
             entity_type=entity_type,
         )
 
-        # Get the presigned URL
-        storage = S3Storage(request=request)
-        # Generate a presigned URL to share an S3 object
-        presigned_url = storage.generate_presigned_post(object_name=asset_key, file_type=type, file_size=size_limit)
+        presigned_url = upload_data(request, asset, S3Storage)
         # Return the presigned URL
         return Response(
             {
@@ -299,6 +298,7 @@ class UserAssetsV2Endpoint(BaseAPIView):
             status=status.HTTP_200_OK,
         )
 
+    @asset_endpoint
     def patch(self, request, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id, user_id=request.user.id)
@@ -320,6 +320,7 @@ class UserAssetsV2Endpoint(BaseAPIView):
         asset.save(update_fields=["is_uploaded", "attributes"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+    @asset_endpoint
     def delete(self, request, asset_id):
         asset = FileAsset.objects.get(id=asset_id, user_id=request.user.id)
         asset.is_deleted = True
@@ -443,6 +444,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
             return
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    @asset_endpoint
     def post(self, request, slug):
         name = sanitize_filename(request.data.get("name")) or "unnamed"
         type = request.data.get("type", "image/jpeg")
@@ -523,10 +525,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         asset.project_id = asset.project_id or get_entity_project_id(request.user, entity_id_field)
         asset.save()
 
-        # Get the presigned URL
-        storage = S3Storage(request=request)
-        # Generate a presigned URL to share an S3 object
-        presigned_url = storage.generate_presigned_post(object_name=asset_key, file_type=type, file_size=size_limit)
+        presigned_url = upload_data(request, asset, S3Storage)
         # Return the presigned URL
         return Response(
             {
@@ -538,6 +537,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         )
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    @asset_endpoint
     def patch(self, request, slug, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug)
@@ -571,6 +571,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    @asset_endpoint
     def delete(self, request, slug, asset_id):
         asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug)
         # enforce project-level access for project-bound assets
@@ -592,6 +593,7 @@ class WorkspaceFileAssetEndpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    @asset_endpoint
     def get(self, request, slug, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id, workspace__slug=slug)
@@ -626,6 +628,7 @@ class StaticFileAssetEndpoint(BaseAPIView):
 
     permission_classes = [AllowAny]
 
+    @asset_endpoint
     def get(self, request, asset_id):
         # get the asset id
         asset = FileAsset.objects.get(id=asset_id)
@@ -711,6 +714,7 @@ class ProjectAssetEndpoint(BaseAPIView):
         return {}
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @asset_endpoint
     def post(self, request, slug, project_id):
         name = sanitize_filename(request.data.get("name")) or "unnamed"
         type = request.data.get("type", "image/jpeg")
@@ -771,10 +775,7 @@ class ProjectAssetEndpoint(BaseAPIView):
             **entity_id_field,
         )
 
-        # Get the presigned URL
-        storage = S3Storage(request=request)
-        # Generate a presigned URL to share an S3 object
-        presigned_url = storage.generate_presigned_post(object_name=asset_key, file_type=type, file_size=size_limit)
+        presigned_url = upload_data(request, asset, S3Storage)
         # Return the presigned URL
         return Response(
             {
@@ -786,6 +787,7 @@ class ProjectAssetEndpoint(BaseAPIView):
         )
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @asset_endpoint
     def patch(self, request, slug, project_id, pk):
         # get the asset id
         asset = FileAsset.objects.get(id=pk, workspace__slug=slug, project_id=project_id)
@@ -807,6 +809,7 @@ class ProjectAssetEndpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @asset_endpoint
     def delete(self, request, slug, project_id, pk):
         # Get the asset
         asset = FileAsset.objects.get(id=pk, workspace__slug=slug, project_id=project_id)
@@ -823,6 +826,7 @@ class ProjectAssetEndpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @asset_endpoint
     def get(self, request, slug, project_id, pk):
         # get the asset id
         asset = FileAsset.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
@@ -859,6 +863,7 @@ class ProjectBulkAssetEndpoint(BaseAPIView):
         project.save()
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
+    @asset_endpoint
     def post(self, request, slug, project_id, entity_id):
         asset_ids = request.data.get("asset_ids", [])
 
@@ -954,6 +959,7 @@ class AssetCheckEndpoint(BaseAPIView):
     """Endpoint to check if an asset exists."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    @asset_endpoint
     def get(self, request, slug, asset_id):
         asset = FileAsset.all_objects.filter(id=asset_id, workspace__slug=slug, deleted_at__isnull=True).first()
         # Report existence only for an asset the caller can access.
@@ -1087,6 +1093,7 @@ class WorkspaceAssetDownloadEndpoint(BaseAPIView):
     """Endpoint to generate a download link for an asset with content-disposition=attachment."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
+    @asset_endpoint
     def get(self, request, slug, asset_id):
         try:
             asset = FileAsset.objects.get(
@@ -1121,6 +1128,7 @@ class ProjectAssetDownloadEndpoint(BaseAPIView):
     """Endpoint to generate a download link for an asset with content-disposition=attachment."""
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="PROJECT")
+    @asset_endpoint
     def get(self, request, slug, project_id, asset_id):
         try:
             asset = FileAsset.objects.get(

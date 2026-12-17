@@ -4,11 +4,13 @@
 
 from django.urls import path
 
+from .assets import UploadView
 from .views import AcceptView, DetailView, ManageView, MineView, SessionView
 
 app_name = "company_sso"
 
 urlpatterns = [
+    path("assets/<uuid:asset_id>/", UploadView.as_view()),
     path("session/", SessionView.as_view()),
     path("invitations/", MineView.as_view()),
     path("invitations/<uuid:id>/accept/", AcceptView.as_view()),

@@ -1418,3 +1418,34 @@ for suffix in ("", "projects/<uuid:project_id>/"):
     register(RouteKind.MEMBER, collection + "<uuid:id>/", "plane.company_sso.views.DetailView", delete=None)
     if not suffix:
         register(RouteKind.MEMBER, collection + "<uuid:id>/", "plane.company_sso.views.DetailView", patch=None)
+
+register(RouteKind.SELF, _PREFIX + "assets/<uuid:asset_id>/", "plane.company_sso.assets.UploadView", post=None)
+_V2 = "plane.app.views.asset.v2."
+_ASSET = "api/assets/v2/"
+_WORKSPACE = _ASSET + "workspaces/<str:slug>/"
+_PROJECT = _WORKSPACE + "projects/<uuid:project_id>/"
+_ID = "<uuid:asset_id>/"
+_ATTACHMENT = "plane.app.views.issue.attachment.IssueAttachmentV2Endpoint"
+_ISSUE = _PROJECT + "issues/<uuid:issue_id>/attachments/"
+register(
+    RouteKind.SELF,
+    "api/workspaces/file-assets/<uuid:workspace_id>/<str:asset_key>/",
+    "plane.app.views.asset.base.FileAssetEndpoint",
+    get=None,
+)
+register(
+    RouteKind.SELF, "api/users/file-assets/<str:asset_key>/", "plane.app.views.asset.base.UserAssetsEndpoint", get=None
+)
+register(RouteKind.SELF, _ASSET + "static/" + _ID, _V2 + "StaticFileAssetEndpoint", get=None)
+register(RouteKind.SELF, _ASSET + "user-assets/", _V2 + "UserAssetsV2Endpoint", post=None)
+register(RouteKind.SELF, _ASSET + "user-assets/" + _ID, _V2 + "UserAssetsV2Endpoint", patch=None, delete=None)
+register(RouteKind.MEMBER, _WORKSPACE, _V2 + "WorkspaceFileAssetEndpoint", post=None)
+register(RouteKind.MEMBER, _WORKSPACE + _ID, _V2 + "WorkspaceFileAssetEndpoint", get=None, patch=None, delete=None)
+register(RouteKind.MEMBER, _WORKSPACE + "download/" + _ID, _V2 + "WorkspaceAssetDownloadEndpoint", get=None)
+register(RouteKind.MEMBER, _WORKSPACE + "check/" + _ID, _V2 + "AssetCheckEndpoint", get=None)
+register(RouteKind.MEMBER, _PROJECT, _V2 + "ProjectAssetEndpoint", post=None)
+register(RouteKind.MEMBER, _PROJECT + "<uuid:pk>/", _V2 + "ProjectAssetEndpoint", get=None, patch=None, delete=None)
+register(RouteKind.MEMBER, _PROJECT + "download/" + _ID, _V2 + "ProjectAssetDownloadEndpoint", get=None)
+register(RouteKind.MEMBER, _ISSUE, _ATTACHMENT, get=None, post=None)
+register(RouteKind.MEMBER, _ISSUE + "<uuid:pk>/", _ATTACHMENT, get=None, patch=None, delete=None)
+register(RouteKind.MEMBER, _PROJECT + "<uuid:entity_id>/bulk/", _V2 + "ProjectBulkAssetEndpoint", post=None)

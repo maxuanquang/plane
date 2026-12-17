@@ -279,3 +279,20 @@ for (const [method, status, data, allowed] of [
     }
   });
 }
+
+test("multipart uploads keep the file and receive CSRF only on the local API", async () => {
+  const { session } = device()(Response.json(active));
+  await session.check();
+  const form = new FormData();
+  form.append("file", new File(["png"], "example.png"));
+  const client = create({
+    withCredentials: false,
+    adapter: createSessionAdapter(session, "https://example.test", async (config) => {
+      assert.equal(config.data, form);
+      assert.equal(config.headers.has("X-CSRFToken"), config.url?.startsWith("/api/"));
+      return { config, status: 204, statusText: "", headers: {}, data: "" };
+    }),
+  });
+  await client.postForm("/api/company-sso/v1/assets/example/", form);
+  await client.postForm("https://storage.example.test/uploads/", form);
+});

@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 
 # Module imports
+from plane.company_sso.assets import asset_endpoint
 from ..base import BaseAPIView, BaseViewSet
 from plane.app.permissions import WorkspaceMemberPermission
 from plane.db.models import FileAsset, Workspace
@@ -24,6 +25,7 @@ class FileAssetEndpoint(BaseAPIView):
     A viewset for viewing and editing task instances.
     """
 
+    @asset_endpoint
     def get(self, request, workspace_id, asset_key):
         asset_key = str(workspace_id) + "/" + asset_key
         # A project-bound asset requires active membership of its project.
@@ -84,6 +86,7 @@ class FileAssetViewSet(BaseViewSet):
 class UserAssetsEndpoint(BaseAPIView):
     parser_classes = (MultiPartParser, FormParser)
 
+    @asset_endpoint
     def get(self, request, asset_key):
         files = FileAsset.objects.filter(asset=asset_key, created_by=request.user)
         if files.exists():
