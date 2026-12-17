@@ -94,6 +94,21 @@ def test_stale_or_unverifiable_invitation_is_not_mailed(invite, accounts, scope,
     assert mail.outbox == []
 
 
+def test_stale_version_is_rejected_for_an_open_invitation(invite, accounts, service, delivery):
+    recipient = accounts[1]
+    invitation_id, queued_version = delivery.call_args.args
+    recipient.session_version = queued_version + 1
+    recipient.save(update_fields=["session_version"])
+    assert service.visible(recipient, None).filter(pk=invite.pk).exists()
+
+    send_invitation(invitation_id, queued_version)
+    assert mail.outbox == []
+
+    send_invitation(invitation_id, recipient.session_version)
+    (message,) = mail.outbox
+    assert message.to == [recipient.user.email]
+
+
 def test_can_deliver_requires_exact_membership(accounts, scope, project_scope):
     inviter, recipient = accounts
     assert can_deliver(inviter.pk, inviter.session_version, project_scope)
