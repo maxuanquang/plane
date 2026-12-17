@@ -37,7 +37,9 @@ const fetchDocument = async ({ context, documentName: pageId, instance }: FetchP
         pageDetails.name
       );
       if (convertedBinaryData) {
-        if (context.readOnly) return convertedBinaryData;
+        if (context.readOnly || (context.auth && (pageDetails.is_locked || pageDetails.archived_at))) {
+          return convertedBinaryData;
+        }
         if (context.auth && context.checkAccess) await context.checkAccess();
         // save the converted binary data back to the database
         try {

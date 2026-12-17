@@ -89,12 +89,13 @@ const headers = (id: string) => ({
   "cf-access-jwt-assertion": "signed-" + id,
 });
 
-test.each(["revocation", "conversion denied", "atomic edit"])(
+test.each(["revocation", "conversion denied", "atomic edit", "locked", "archived"])(
   "two providers: %s",
   async (scenario) => {
     const saved: { user: string; payload: string }[] = [];
     const loads: string[] = [];
     let revoke = false;
+    let patchCount = 0;
     const api = createServer(async (req, res) => {
       const user = req.headers.cookie?.split(";")[0]?.split("=")[1] ?? "";
       if (
@@ -117,6 +118,7 @@ test.each(["revocation", "conversion denied", "atomic edit"])(
           })
         );
       if (req.method === "PATCH") {
+        patchCount++;
         let payload = "";
         for await (const chunk of req) payload += chunk;
         if (scenario === "conversion denied" || !req.url?.endsWith("description/")) return res.writeHead(403).end();
@@ -128,7 +130,14 @@ test.each(["revocation", "conversion denied", "atomic edit"])(
         res.setHeader("Content-Type", "application/octet-stream");
         return res.end();
       }
-      return res.end(JSON.stringify({ name: "Title", description_html: "<p>body</p>" }));
+      return res.end(
+        JSON.stringify({
+          name: "Title",
+          description_html: "<p>body</p>",
+          is_locked: scenario === "locked",
+          archived_at: scenario === "archived" ? "2026-12-01" : null,
+        })
+      );
     });
     api.listen(0, "127.0.0.1");
     await once(api, "listening");
@@ -178,6 +187,13 @@ test.each(["revocation", "conversion denied", "atomic edit"])(
       b = connect();
       await vi.waitFor(() => expect(b?.isSynced).toBe(true), { timeout: 4000 });
       expect(loads).toEqual(["A"]);
+      if (scenario === "locked" || scenario === "archived") {
+        expect(a.document.getXmlFragment("default").toJSON()).toContain("body");
+        expect(b.document.getXmlFragment("title").toJSON()).toContain("Title");
+        expect(patchCount).toBe(0);
+        expect(closed).toBe(false);
+        return;
+      }
       expect(saved[0]?.user).toBe("A");
       if (scenario === "atomic edit") {
         const text = (field: string) => (a.document.getXmlFragment(field).get(0) as Y.XmlElement).get(0) as Y.XmlText;
