@@ -14,6 +14,7 @@ import { LogoSpinner } from "@/components/common/logo-spinner";
 import { isValidNextPath } from "@plane/utils";
 import { EPageTypes } from "@/helpers/authentication.helper";
 // hooks
+import { companySession } from "@/services/company-sso.service";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUser, useUserProfile, useUserSettings } from "@/hooks/store/user";
 import { useAppRouter } from "@/hooks/use-app-router";
@@ -55,6 +56,7 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
   const { isLoading: isUserSWRLoading } = useSWR("USER_INFORMATION", async () => await fetchCurrentUser(), {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
+    onError: () => companySession?.resetSession(),
   });
 
   const isUserOnboard =
@@ -94,6 +96,8 @@ export const AuthenticationWrapper = observer(function AuthenticationWrapper(pro
         <LogoSpinner />
       </div>
     );
+
+  if (companySession) return currentUser?.id ? <>{children}</> : null;
 
   if (pageType === EPageTypes.PUBLIC) return <>{children}</>;
 

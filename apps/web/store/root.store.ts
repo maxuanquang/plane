@@ -137,13 +137,14 @@ export class CoreRootStore {
     this.timelineStore = new TimeLineStore(this);
   }
 
-  resetOnSignOut() {
+  resetOnSignOut(preserveInstance = false) {
     // handling the system theme when user logged out from the app
     localStorage.setItem("theme", "system");
     void setLanguage(FALLBACK_LANGUAGE);
     this.router = new RouterStore();
     this.commandPalette = new CommandPaletteStore();
-    this.instance = new InstanceStore();
+    this.analytics = new AnalyticsStore();
+    if (!preserveInstance) this.instance = new InstanceStore();
     this.user = new UserStore(this);
     this.workspaceRoot = new WorkspaceRootStore(this);
     this.projectRoot = new ProjectRootStore(this);

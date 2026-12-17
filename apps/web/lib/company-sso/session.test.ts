@@ -1,0 +1,176 @@
+/**
+ * Copyright (c) 2023-present Plane Software, Inc. and contributors
+ * SPDX-License-Identifier: AGPL-3.0-only
+ * See the LICENSE file for details.
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { create, isCancel } from "axios";
+import { createSessionAdapter } from "./adapter.ts";
+import { canApply, decideSession, Session } from "./session.ts";
+
+const active = { state: "active", redirect_to: "/demo" };
+const expired = () => Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
+const missing = () => Response.json({ code: "NO_SESSION" }, { status: 401 });
+
+function device() {
+  let marker: string | null = null;
+  function tab(...responses: Response[]) {
+    const calls: string[] = [];
+    let tokens = 0;
+    const session = new Session({
+      read: () => marker,
+      write: (value) => {
+        marker = value;
+      },
+      request: async (url, options) => {
+        if (url.includes("csrf-token")) return Response.json({ csrf_token: String(++tokens) });
+        if (options.body) assert.equal(new Headers(options.headers).get("X-CSRFToken"), String(tokens));
+        calls.push(options.body ? (JSON.parse(String(options.body)).intent ?? "logout") : "GET");
+        return responses.shift()!;
+      },
+    });
+    return { session, calls, responses };
+  }
+  return tab;
+}
+
+test("late results and writes stay blocked", () => {
+  assert.equal(canApply(1, 2), false);
+  assert.equal(decideSession({ code: "NO_SESSION", seen: true, method: "GET", retried: false }), "prompt");
+  assert.equal(decideSession({ code: "SESSION_EXPIRED", seen: true, method: "POST", retried: false }), "stop");
+});
+test("parallel bootstrap opens once and refreshes CSRF, lost cookie after reload prompts", async () => {
+  const tab = device();
+  const { session, calls } = tab(missing(), Response.json(active));
+  await Promise.all([session.check(), session.check()]);
+  assert.deepEqual(calls, ["GET", "initial"]);
+  assert.equal(session.ticket().csrf, "2");
+  const next = tab(missing());
+  await next.session.check();
+  assert.equal(next.session.status, "prompt");
+  assert.deepEqual(next.calls, ["GET"]);
+});
+test("parallel reads resume once, late 401 shares that result, repeated 401 locks", async () => {
+  const { session, calls } = device()(Response.json(active), Response.json(active));
+  await session.check();
+  const ticket = session.ticket();
+  await Promise.all([session.expired(ticket, "GET", false), session.expired(ticket, "GET", false)]);
+  await session.expired(ticket, "GET", false);
+  await assert.rejects(session.expired(session.ticket(), "GET", true));
+  assert.deepEqual(calls, ["GET", "resume"]);
+  assert.equal(session.status, "prompt");
+});
+test("write expiry never resumes", async () => {
+  const { session, calls } = device()(Response.json(active));
+  await session.check();
+  await assert.rejects(session.expired(session.ticket(), "POST", false));
+  assert.deepEqual(calls, ["GET"]);
+});
+for (const [name, responses] of [
+  ["HTML", [new Response("<html>")]],
+  ["repeated expiry", [expired(), expired()]],
+] as const) {
+  test(name + " fails closed", async () => {
+    const { session, calls } = device()(...responses);
+    await session.check();
+    assert.equal(session.status, "prompt");
+    assert.ok(calls.length <= 2);
+  });
+}
+test("offline tab rejects late results even before storage event and cannot reopen on online", async () => {
+  const tab = device();
+  const a = tab(Response.json(active));
+  await a.session.check();
+  const ticket = a.session.ticket();
+  const b = tab(Response.json(active), new Response(null, { status: 204 }), Response.json(active));
+  await b.session.check();
+  await b.session.logout();
+  await b.session.login();
+  assert.throws(() => a.session.verify(ticket));
+  assert.ok(ticket.signal.aborted);
+  await a.session.check();
+  assert.deepEqual(a.calls, ["GET"]);
+  assert.equal(a.session.status, "prompt");
+});
+test("failed logout persists a local lock until retry succeeds", async () => {
+  const tab = device();
+  const { session } = tab(Response.json(active), new Response("<html>"));
+  await session.check();
+  const ticket = session.ticket();
+  await session.logout();
+  assert.throws(() => session.verify(ticket));
+  const reload = tab(new Response(null, { status: 204 }));
+  await reload.session.check();
+  assert.equal(reload.session.status, "pending");
+  await reload.session.logout();
+  assert.equal(reload.session.status, "out");
+  assert.deepEqual(reload.calls, ["logout"]);
+});
+
+test("a late session read cannot publish after a reset", async () => {
+  const { session, calls } = device()(Response.json(active));
+  const pending = session.check();
+  session.resetSession();
+  await pending;
+  assert.equal(session.destination, undefined);
+  assert.equal(session.status, "prompt");
+  assert.deepEqual(calls, ["GET"]);
+});
+
+test("on reconnect missing cookies block queued requests and never open a new account", async () => {
+  const { session, calls } = device()(Response.json(active), missing());
+  await session.check();
+  const ticket = session.ticket();
+  const check = session.check();
+  await assert.rejects(session.whenChecked());
+  await check;
+  assert.throws(() => session.verify(ticket));
+  assert.deepEqual(calls, ["GET", "GET"]);
+});
+
+test("tab-local prompt does not lock a newer session in another tab", async () => {
+  const tab = device();
+  const a = tab(Response.json(active));
+  await a.session.check();
+  tab().session.lockTab();
+  assert.ok(a.session.ticket());
+});
+
+test("Axios adapter handles validateStatus:null, retries GET once, never resends a mutation", async () => {
+  const { session, calls } = device()(Response.json(active), Response.json(active));
+  await session.check();
+  const methods: string[] = [];
+  const client = create({
+    validateStatus: null,
+    adapter: createSessionAdapter(session, "https://example.test", async (config) => {
+      methods.push(config.method!);
+      if (config.method === "patch") assert.equal(config.headers.get("X-CSRFToken"), "3");
+      return {
+        config,
+        status: methods.length === 2 ? 200 : 401,
+        statusText: "",
+        headers: {},
+        data: '{"code":"SESSION_EXPIRED"}',
+      };
+    }),
+  });
+  await client.get("/api/users/me/");
+  await assert.rejects(client.patch("/api/user/", {}));
+  assert.deepEqual(methods, ["get", "get", "patch"]);
+  assert.deepEqual(calls, ["GET", "resume"]);
+});
+
+test("Axios adapter drops an already dispatched response on logout", async () => {
+  const { session } = device()(Response.json(active), new Response(null, { status: 204 }));
+  await session.check();
+  const client = create({
+    adapter: createSessionAdapter(session, "https://example.test", async (config) => {
+      await session.logout();
+      return { config, status: 200, statusText: "", headers: {}, data: "private" };
+    }),
+  });
+  await assert.rejects(client.get("/api/users/me/"), isCancel);
+  assert.equal(session.status, "out");
+});
