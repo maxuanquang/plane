@@ -21,7 +21,10 @@ from corsheaders.defaults import default_headers
 
 
 # Module imports
+from plane.company_sso.config import SSOConfig
 from plane.utils.url import is_valid_url
+
+SSO_CONFIG = SSOConfig.from_env(os.environ)
 
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
