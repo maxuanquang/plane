@@ -19,6 +19,8 @@ class SignOutAuthEndpoint(View):
     def post(self, request):
         if required():
             actor = request.sso_identity
+            if actor is None:
+                return HttpResponse(status=204)
             logout(request)
             audit_event(
                 action="logout",

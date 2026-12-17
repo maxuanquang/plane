@@ -49,6 +49,27 @@ def linked_identity(principal) -> Identity:
     return identity
 
 
+def logout_identity(request, principal) -> Identity | None:
+    # A lost response may leave a browser holding a key for a deleted row.
+    # Read the store before is_empty() so stale keys are resolved first.
+    session = request.session
+    if session.get(ADMIN_SESSION_KEY):
+        raise SSOError("NO_SESSION", 401)
+    if session.is_empty():
+        return None
+    # Never use require_session's mismatch cleanup for a delayed logout.
+    if not request.user.is_authenticated:
+        raise SSOError("NO_SESSION", 401)
+    actor = (
+        Identity.objects.using(DEFAULT_DB_ALIAS)
+        .filter(user_id=request.user.pk, tenant_id=principal.tenant_id, object_id=principal.object_id)
+        .first()
+    )
+    if not actor or str(actor.pk) != session.get(IDENTITY_ID) or actor.session_version != session.get(VERSION):
+        raise SSOError("IDENTITY_CHANGED", 401)
+    return actor
+
+
 def require_session(request, principal, *, admin=False, allow_expired=False) -> Identity:
     session = request.session
     if not request.user.is_authenticated:

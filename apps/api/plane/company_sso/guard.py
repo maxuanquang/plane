@@ -18,7 +18,7 @@ from .lifecycle import require_member, required
 from .models import Identity
 from .routes import RouteKind, route_kind
 from .scopes import Scope
-from .sessions import linked_identity, require_session
+from .sessions import linked_identity, logout_identity, require_session
 
 
 def failure(error, request=None):
@@ -88,6 +88,8 @@ class SessionGuard(MiddlewareMixin):
         admin = kind in (RouteKind.ADMIN, RouteKind.ADMIN_LOGIN)
         if request.path.startswith("/api/instances/") != admin:
             raise SSOError("ACCESS_DENIED", 403)
+        if kind == RouteKind.SELF and request.resolver_match.route == "auth/sign-out/":
+            return logout_identity(request, principal)
         if kind == RouteKind.ADMIN_LOGIN:
             actor = linked_identity(principal)
             if request.POST.get("email", "").strip().lower() != principal.email:

@@ -234,3 +234,34 @@ def test_workspace_with_login_slug(web, slug, workspace):
     assert write(web).json() == target
     for path in ("/god-mode", "/admin", "//example.org", f"/{slug}", f"/{slug}/projects"):
         assert web.get(SESSION, {"next_path": path}).json() == target
+
+
+def test_signout_retry_and_expiry(web):
+    path = "/auth/sign-out/"
+    assert write(web).status_code == 200
+    session = web.session
+    session["sso_deadline"] = 1
+    session.save()
+    assert write(web, path, {}).status_code == 204
+    assert not Session.objects.filter(pk=session.session_key).exists()
+    web.cookies["session-id"] = session.session_key
+    assert write(web, path, {}).status_code == 204
+    assert web.post(path).status_code == 403
+    assert write(web, path, {}, HTTP_ORIGIN="https://bad.example").status_code == 403
+    assert write(web, path, {}, HTTP_CF_ACCESS_JWT_ASSERTION="").status_code == 401
+    assert write(web, path, {}).status_code == 204
+
+
+def test_signout_protects_unrelated_session(web, signed, accounts):
+    from plane.authentication.utils.login import ADMIN_SESSION_KEY
+
+    login(web, signed, accounts[0])
+    key = web.session.session_key
+    assert write(web, "/auth/sign-out/", {}, HTTP_CF_ACCESS_JWT_ASSERTION=signed()).status_code == 401
+    assert Session.objects.filter(pk=key).exists()
+    assert web.get(SESSION).status_code == 200
+    session = web.session
+    session[ADMIN_SESSION_KEY] = True
+    session.save()
+    assert write(web, "/auth/sign-out/", {}).status_code == 401
+    assert Session.objects.filter(pk=key).exists()
