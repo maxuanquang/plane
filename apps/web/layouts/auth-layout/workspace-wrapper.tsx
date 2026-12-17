@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
+import { isCompanySSO } from "@/lib/company-sso/session";
 import type { ReactNode } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
@@ -179,7 +179,7 @@ export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props
               description="No workspace found with the URL. It may not exist or you lack authorization to view it."
               customButton={
                 <div className="flex flex-col gap-4 sm:flex-row">
-                  {companySession || allWorkspaces.length > 0 ? (
+                  {allWorkspaces.length > 0 || isCompanySSO() ? (
                     <>
                       <Button
                         variant="primary"
@@ -241,7 +241,7 @@ export const WorkspaceAuthWrapper = observer(function WorkspaceAuthWrapper(props
                 nativeButton={false}
                 render={<Link href="/invitations" />}
               />
-              {!companySession && (
+              {!isCompanySSO() && (
                 <Button
                   variant="primary"
                   size="sm"

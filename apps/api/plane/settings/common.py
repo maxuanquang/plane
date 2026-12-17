@@ -21,10 +21,8 @@ from corsheaders.defaults import default_headers
 
 
 # Module imports
-from plane.company_sso.config import SSOConfig
+from plane.company_sso.gateway import validate_config
 from plane.utils.url import is_valid_url
-
-SSO_CONFIG = SSOConfig.from_env(os.environ)
 
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -109,7 +107,7 @@ INSTALLED_APPS = [
     "plane.space",
     "plane.bgtasks",
     "plane.db",
-    "plane.company_sso.apps.CompanySSOConfig",
+    "plane.company_sso",
     "plane.utils",
     "plane.web",
     "plane.middleware",
@@ -129,9 +127,9 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "plane.authentication.middleware.session.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "plane.company_sso.guard.SessionGuard",
     "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "plane.company_sso.middleware.GatewayMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "crum.CurrentRequestUserMiddleware",
     "django.middleware.gzip.GZipMiddleware",
@@ -467,12 +465,9 @@ ADMIN_SESSION_COOKIE_NAME = "admin-session-id"
 ADMIN_SESSION_COOKIE_AGE = int(os.environ.get("ADMIN_SESSION_COOKIE_AGE", 3600))
 
 # CSRF cookies
-if SSO_CONFIG.mode == "required":
-    SESSION_COOKIE_SECURE = True
-    SESSION_SAVE_EVERY_REQUEST = False
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 CSRF_COOKIE_HTTPONLY = True
-CSRF_TRUSTED_ORIGINS = [SSO_CONFIG.web_url] if SSO_CONFIG.mode == "required" else cors_allowed_origins
+CSRF_TRUSTED_ORIGINS = cors_allowed_origins
 CSRF_COOKIE_DOMAIN = os.environ.get("COOKIE_DOMAIN", None)
 CSRF_FAILURE_VIEW = "plane.authentication.views.common.csrf_failure"
 
@@ -508,6 +503,12 @@ LIVE_SERVER_SECRET_KEY = os.environ.get("LIVE_SERVER_SECRET_KEY")
 
 # WEB URL
 WEB_URL = os.environ.get("WEB_URL")
+SSO_MODE = os.environ.get("SSO_MODE", "off")
+if SSO_MODE == "required":
+    CSRF_TRUSTED_ORIGINS = [*CSRF_TRUSTED_ORIGINS, (WEB_URL or "").rstrip("/")]
+ENTRA_TENANT_ID = os.environ.get("ENTRA_TENANT_ID", "").strip().lower()
+COMPANY_EMAIL_DOMAIN = os.environ.get("COMPANY_EMAIL_DOMAIN", "").strip().lower()
+validate_config(SSO_MODE, os.environ.get("SSO_EXPECTED_MODE"), ENTRA_TENANT_ID, COMPANY_EMAIL_DOMAIN, WEB_URL or "")
 
 HARD_DELETE_AFTER_DAYS = int(os.environ.get("HARD_DELETE_AFTER_DAYS", 60))
 

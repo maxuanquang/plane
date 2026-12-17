@@ -3,12 +3,16 @@
 # See the LICENSE file for details.
 
 # Python imports
+from contextlib import nullcontext
 from datetime import datetime
+from functools import partial
+from uuid import UUID
 
 import jwt
 
 # Django imports
 from django.conf import settings
+from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.utils import timezone
@@ -19,7 +23,9 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 # Module imports
-from plane.app.permissions import ROLE, WorkSpaceAdminPermission
+from plane.app.permissions import ROLE, WorkSpaceAdminPermission, WorkspaceOwnerPermission
+from plane.company_sso.models import Identity
+from plane.license.utils.instance_value import get_email_configuration
 from plane.app.serializers import (
     WorkSpaceMemberInviteSerializer,
     WorkSpaceMemberInvitePublicSerializer,
@@ -42,6 +48,11 @@ class WorkspaceInvitationsViewset(BaseViewSet):
 
     permission_classes = [WorkSpaceAdminPermission]
 
+    def get_permissions(self):
+        if settings.SSO_MODE == "required":
+            return [WorkspaceOwnerPermission()]
+        return super().get_permissions()
+
     def get_queryset(self):
         return self.filter_queryset(
             super()
@@ -58,6 +69,10 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         return WorkSpaceMemberInviteSerializer if is_admin else WorkSpaceMemberInvitePublicSerializer
 
     def create(self, request, slug):
+        with transaction.atomic() if settings.SSO_MODE == "required" else nullcontext():
+            return self._create_invitations(request, slug)
+
+    def _create_invitations(self, request, slug):
         emails = request.data.get("emails", [])
         # Check if email is provided
         if not emails:
@@ -72,6 +87,30 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                 {"error": "Emails must be a list of objects with an email and a role"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        if settings.SSO_MODE == "required":
+            addresses = {item["email"].strip().lower() for item in emails}
+            recipients = (
+                Identity.objects.select_for_update()
+                .filter(
+                    tenant_id=settings.ENTRA_TENANT_ID,
+                    disabled_at=None,
+                    user__is_active=True,
+                    user__is_bot=False,
+                    user__email__in=addresses,
+                )
+                .order_by("pk")
+                .values_list("user__email", flat=True)
+            )
+            if (
+                len(addresses) != len(emails)
+                or set(recipients) != addresses
+                or any(str(item.get("role", 5)) not in ("5", "15", "20") for item in emails)
+                or WorkspaceMemberInvite.objects.filter(workspace__slug=slug, email__in=addresses).exists()
+            ):
+                return Response({"error": "Check the recipients and pending invitations"}, status=400)
+            for item in emails:
+                item["email"] = item["email"].strip().lower()
 
         # check for role level of the requesting user
         requesting_user = WorkspaceMember.objects.get(workspace__slug=slug, member=request.user, is_active=True)
@@ -134,8 +173,11 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         current_site = base_host(request=request, is_app=True)
 
         # Send invitations
+        if settings.SSO_MODE == "required" and not get_email_configuration()[0]:
+            return Response({"message": "Invitations created"}, status=200)
         for invitation in workspace_invitations:
-            workspace_invitation.delay(
+            send = partial(
+                workspace_invitation.delay,
                 invitation.email,
                 workspace.id,
                 invitation.token,
@@ -143,8 +185,14 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                 request.user.email,
             )
 
+            if settings.SSO_MODE == "required":
+                transaction.on_commit(send)
+            else:
+                send()
+
         return Response({"message": "Emails sent successfully"}, status=status.HTTP_200_OK)
 
+    @transaction.atomic
     def partial_update(self, request, slug, pk):
         # SECURITY: only ``role`` is writable; both the current and the new role are capped at the requester's own role.
         if not isinstance(request.data, dict) or set(request.data) != {"role"}:
@@ -153,7 +201,7 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        workspace_member_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace__slug=slug)
+        workspace_member_invite = WorkspaceMemberInvite.objects.select_for_update().get(pk=pk, workspace__slug=slug)
         serializer = WorkSpaceMemberInviteSerializer(workspace_member_invite, data=request.data, partial=True)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -168,8 +216,9 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         serializer.save()
         return Response(self.get_serializer(workspace_member_invite).data, status=status.HTTP_200_OK)
 
+    @transaction.atomic
     def destroy(self, request, slug, pk):
-        workspace_member_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace__slug=slug)
+        workspace_member_invite = WorkspaceMemberInvite.objects.select_for_update().get(pk=pk, workspace__slug=slug)
         requesting_user = WorkspaceMember.objects.get(workspace__slug=slug, member=request.user, is_active=True)
         if workspace_member_invite.role > requesting_user.role:
             return Response(
@@ -193,10 +242,19 @@ class WorkspaceJoinEndpoint(BaseAPIView):
         url_params=True,
     )
     @invalidate_cache(path="/api/users/me/settings/", multiple=True)
+    @transaction.atomic
     def post(self, request, slug, pk):
-        workspace_invite = WorkspaceMemberInvite.objects.get(pk=pk, workspace__slug=slug)
+        workspace_invite = WorkspaceMemberInvite.objects.select_for_update().get(pk=pk, workspace__slug=slug)
 
         token = request.data.get("token", "")
+
+        if settings.SSO_MODE == "required" and (
+            not isinstance(request.data.get("accepted"), bool)
+            or workspace_invite.accepted
+            or workspace_invite.workspace.deleted_at
+            or workspace_invite.role not in (5, 15, 20)
+        ):
+            return Response(status=400)
 
         # Validate the token to verify the user received the invitation email
         if not token or workspace_invite.token != token:
@@ -228,14 +286,20 @@ class WorkspaceJoinEndpoint(BaseAPIView):
 
             if workspace_invite.accepted:
                 # Check if the user created account after invitation
-                user = User.objects.filter(email=workspace_invite.email).first()
+                user = (
+                    request.user
+                    if settings.SSO_MODE == "required"
+                    else User.objects.filter(email=workspace_invite.email).first()
+                )
 
                 # If the user is present then create the workspace member
                 if user is not None:
                     # Check if the user was already a member of workspace then activate the user
-                    workspace_member = WorkspaceMember.objects.filter(
-                        workspace=workspace_invite.workspace, member=user
-                    ).first()
+                    workspace_member = (
+                        WorkspaceMember.objects.select_for_update()
+                        .filter(workspace=workspace_invite.workspace, member=user)
+                        .first()
+                    )
                     if workspace_member is not None:
                         workspace_member.is_active = True
                         workspace_member.role = workspace_invite.role
@@ -249,8 +313,12 @@ class WorkspaceJoinEndpoint(BaseAPIView):
                         )
 
                     # Set the user last_workspace_id to the accepted workspace
-                    user.last_workspace_id = workspace_invite.workspace.id
-                    user.save()
+                    if settings.SSO_MODE == "required":
+                        user.profile.last_workspace_id = workspace_invite.workspace_id
+                        user.profile.save(update_fields=["last_workspace_id"])
+                    else:
+                        user.last_workspace_id = workspace_invite.workspace.id
+                        user.save()
 
                     # Delete the invitation
                     workspace_invite.delete()
@@ -273,6 +341,13 @@ class WorkspaceJoinEndpoint(BaseAPIView):
 
     def get(self, request, slug, pk):
         workspace_invitation = WorkspaceMemberInvite.objects.get(workspace__slug=slug, pk=pk)
+        if settings.SSO_MODE == "required" and (
+            request.user.email != workspace_invitation.email
+            or workspace_invitation.responded_at
+            or workspace_invitation.accepted
+            or workspace_invitation.workspace.deleted_at
+        ):
+            return Response(status=404)
         # Use the public serializer that omits the token and invite_link fields so
         # that an unauthenticated caller cannot retrieve the acceptance token
         # (GHSA-86mg-259g-pwgg / GHSA-gf48-p6jp-cwc4).
@@ -285,9 +360,10 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
     model = WorkspaceMemberInvite
 
     def get_queryset(self):
-        return self.filter_queryset(
-            super().get_queryset().filter(email=self.request.user.email).select_related("workspace")
-        )
+        queryset = super().get_queryset().filter(email=self.request.user.email).select_related("workspace")
+        if settings.SSO_MODE == "required":
+            queryset = queryset.filter(responded_at=None, accepted=False, workspace__deleted_at=None)
+        return self.filter_queryset(queryset)
 
     def list(self, request):
         # Self-service route with no `slug`, so the role decorators do not
@@ -301,6 +377,7 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
 
     @invalidate_cache(path="/api/workspaces/", user=False)
     @invalidate_cache(path="/api/users/me/workspaces/", multiple=True)
+    @transaction.atomic
     def create(self, request):
         if not can_claim_invites_by_email(request.user):
             return Response(
@@ -309,9 +386,30 @@ class UserWorkspaceInvitationsViewSet(BaseViewSet):
             )
 
         invitations = request.data.get("invitations", [])
+        if settings.SSO_MODE == "required":
+            try:
+                if not isinstance(invitations, list) or not invitations:
+                    return Response(status=400)
+                invitations = [UUID(str(value)) for value in invitations]
+            except ValueError:
+                return Response(status=400)
         workspace_invitations = WorkspaceMemberInvite.objects.filter(
             pk__in=invitations, email=request.user.email
         ).order_by("-created_at")
+
+        if settings.SSO_MODE == "required":
+            workspace_invitations = (
+                workspace_invitations.select_for_update()
+                .filter(
+                    responded_at=None,
+                    accepted=False,
+                    role__in=(5, 15, 20),
+                    workspace__deleted_at=None,
+                )
+                .order_by("pk")
+            )
+            if len(workspace_invitations) != len(invitations):
+                return Response(status=400)
 
         # If the user is already a member of workspace and was deactivated then activate the user
         for invitation in workspace_invitations:

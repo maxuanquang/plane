@@ -4,132 +4,136 @@
  * See the LICENSE file for details.
  */
 
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { usePathname } from "next/navigation";
-import { useSWRConfig } from "swr";
+import { observer } from "mobx-react";
+import { Navigate, useLocation } from "react-router";
+import useSWR from "swr";
 import { Button } from "@makeplane/propel/components/button";
+import { EmptyStateDetailed } from "@plane/blocks/empty-state";
+import { setToast } from "@plane/blocks/toast";
+import { API_BASE_URL } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { LogoSpinner } from "@/components/common/logo-spinner";
-import type { SessionFailure } from "@/lib/company-sso/failure";
-import { store } from "@/lib/store-context";
-import { enableSSO } from "@/services/company-sso.service";
+import { useWorkspace } from "@/hooks/store/use-workspace";
+import { useUser, useUserSettings } from "@/hooks/store/user";
+import { bootstrapSession, invitationResult, loginPath, pageFor, sameUser } from "@/lib/company-sso/session";
+import type { SessionMode } from "@/lib/company-sso/session";
 
-const interactive = "plane.sso.interactive";
-const blocked = "plane.sso.blocked";
+const once = {
+  revalidateOnFocus: false,
+  revalidateOnReconnect: false,
+  revalidateIfStale: false,
+  shouldRetryOnError: false,
+};
 
-export function SessionPrompt({
-  status,
-  retry,
-  failure,
-}: {
-  status: string;
-  retry?: () => void;
-  failure?: SessionFailure;
-}) {
+function SessionNotice({ reason, verified }: { reason: "waiting" | "reopen" | "error"; verified?: boolean }) {
+  const { signOut } = useUser();
   const { t } = useTranslation();
-  const pending = status === "pending";
+  const leave = () =>
+    signOut().catch(() =>
+      setToast({
+        type: "error",
+        title: t("auth.sign_out.toast.error.title"),
+        message: t("auth.sign_out.toast.error.message"),
+      })
+    );
+
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-canvas">
-      {failure && (
-        <p role="alert" className="max-w-md px-4 text-center text-primary">
-          {failure.code === "LINK_REQUIRED"
-            ? t("company_session.link_required")
-            : t("something_went_wrong_please_try_again")}
-          {failure.request_id && (
-            <span className="block break-all">{t("company_session.reference", { id: failure.request_id })}</span>
-          )}
-        </p>
-      )}
-      {pending && <p role="alert">{t("company_session.pending")}</p>}
-      {status === "out" && <p>{t("company_session.out")}</p>}
-      <Button
-        variant="primary"
-        size="lg"
-        stretch="auto"
-        label={pending ? t("common.retry") : t("company_session.login")}
-        onClick={
-          pending
-            ? retry
-            : () => {
-                // Cross Access with a document navigation and discard all previous caches.
-                sessionStorage.setItem(interactive, "1");
-                window.location.replace("/");
-              }
+    <div className="grid min-h-screen place-items-center bg-canvas px-6">
+      <EmptyStateDetailed
+        align="center"
+        assetKey={reason === "error" ? "invalid-link" : "inbox"}
+        assetClassName="size-40"
+        title={reason === "error" ? t("auth.company_session.failed") : t("workspace_invites")}
+        description={
+          reason === "error"
+            ? t("something_went_wrong_please_try_again")
+            : reason === "reopen"
+              ? t("auth.company_session.reopen")
+              : t("auth.company_session.waiting")
+        }
+        customButton={
+          <div className="flex flex-wrap justify-center gap-3">
+            {verified && reason === "waiting" && (
+              <Button
+                variant="primary"
+                size="md"
+                stretch="auto"
+                label={t("workspace_invites")}
+                onClick={() => window.location.assign("/invitations/")}
+              />
+            )}
+            {reason !== "waiting" && (
+              <Button
+                variant="primary"
+                size="md"
+                stretch="auto"
+                label={t("go_home")}
+                onClick={() => window.location.replace("/")}
+              />
+            )}
+            {/* Invitation documents use no-referrer, which strips Origin on a native form POST.
+                Their home button loads a fresh document before offering sign-out. */}
+            {reason === "waiting" && (
+              <Button size="md" stretch="auto" label={t("sign_out")} variant="secondary" onClick={() => void leave()} />
+            )}
+          </div>
         }
       />
-    </main>
+    </div>
   );
 }
 
-export function CompanySession({ children }: { children: ReactNode }) {
-  const { cache } = useSWRConfig();
-  const [session] = useState(enableSSO);
-  const pathname = usePathname().replace(/\/$/, "") || "/";
-  const status = useSyncExternalStore(session.subscribe, () => session.status);
-  const failure = useSyncExternalStore(session.subscribe, () => session.failure);
-  const verifying = useSyncExternalStore(session.subscribe, () => session.verifying);
-  // Cover portals as well as the application shell. Keep editors and their
-  // subscriptions mounted until the server decides whether this session is valid.
-  useLayoutEffect(() => {
-    if (!verifying) return;
-    const body = document.body;
-    const { opacity } = body.style;
-    const { inert } = body;
-    body.style.opacity = "0";
-    body.inert = true;
-    return () => {
-      body.style.opacity = opacity;
-      body.inert = inert;
-    };
-  }, [verifying]);
-  const destination = useSyncExternalStore(session.subscribe, () => session.destination);
-  const redirect =
-    destination &&
-    (destination.state !== "active" ||
-      /^\/(?:accounts\/.*|login|logout|sign-out|create-workspace|workspace-invitations|onboarding|sign-up)?$/.test(
-        pathname
-      )) &&
-    destination.redirect_to !== pathname
-      ? destination.redirect_to
-      : undefined;
+const SignedIn = observer(function SignedIn({ mode, children }: { mode: SessionMode; children: ReactNode }) {
+  const { pathname, search } = useLocation();
+  const { data: user, fetchCurrentUser } = useUser();
+  const { data: settings } = useUserSettings();
+  const { workspaces } = useWorkspace();
+  const { error, isLoading } = useSWR("USER_INFORMATION", fetchCurrentUser, once);
+  const [unavailable, setUnavailable] = useState(false);
+  const userId = user?.id;
 
   useEffect(() => {
-    const recheck = () => void session.check();
-    const unsubscribe = session.subscribe(() => {
-      if (session.status === "ready" || session.status === "loading") return;
-      sessionStorage.setItem(blocked, "1");
-      for (const key of cache.keys()) if (key !== "INSTANCE_INFORMATION") cache.delete(key);
-      if (store.user.data || store.user.isLoading) {
-        store.user.reset();
-        store.resetOnSignOut(true);
+    if (!userId) return;
+    let disposed = false;
+    const check = async () => {
+      try {
+        if (!(await sameUser(API_BASE_URL, userId)) && !disposed) {
+          setUnavailable(true);
+          window.location.replace(loginPath(true, window.location.pathname, "") ?? "/");
+        }
+      } catch {
+        if (!disposed) setUnavailable(true);
       }
-    });
-    window.addEventListener("storage", session.sync);
-    window.addEventListener("online", recheck);
-    window.addEventListener("focus", recheck);
-    window.addEventListener("pageshow", recheck);
-    if (sessionStorage.getItem(interactive)) {
-      sessionStorage.removeItem(interactive);
-      sessionStorage.removeItem(blocked);
-      if (session.status === "loading") recheck();
-      else void session.login();
-    } else if (sessionStorage.getItem(blocked) && session.status === "loading") {
-      session.lockTab();
-    } else recheck();
-    return () => {
-      unsubscribe();
-      window.removeEventListener("storage", session.sync);
-      window.removeEventListener("online", recheck);
-      window.removeEventListener("focus", recheck);
-      window.removeEventListener("pageshow", recheck);
     };
-  }, [session, cache]);
-  useEffect(() => {
-    if (redirect) window.location.replace(redirect);
-  }, [redirect]);
-  if (status === "loading" || redirect) return <LogoSpinner />;
-  if (status !== "ready")
-    return <SessionPrompt status={status} failure={failure} retry={() => void session.logout()} />;
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+    };
+  }, [userId]);
+
+  if (isLoading) return <LogoSpinner />;
+  if (unavailable || error || !userId) return <SessionNotice reason="error" />;
+  const page = pageFor(mode, pathname, search);
+  if (page === "waiting" || page === "reopen") return <SessionNotice reason={page} verified={user.is_email_verified} />;
+  if (page === "home") {
+    const available = Object.values(workspaces);
+    const preferred = settings?.workspace?.last_workspace_slug || settings?.workspace?.fallback_workspace_slug;
+    const workspace = available.find((item) => item.slug === preferred) ?? available[0];
+    const destination = invitationResult(true, workspace?.slug);
+    return destination === "/" ? <SessionNotice reason="error" /> : <Navigate replace to={destination} />;
+  }
   return <>{children}</>;
+});
+
+export function CompanySession({ children }: { children: ReactNode }) {
+  const { data, error } = useSWR("COMPANY_SESSION", () => bootstrapSession(API_BASE_URL), once);
+  if (error) return <SessionNotice reason="error" />;
+  if (!data) return <LogoSpinner />;
+  if (data === "off") return <>{children}</>;
+  return <SignedIn mode={data}>{children}</SignedIn>;
 }

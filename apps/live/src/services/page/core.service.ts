@@ -7,7 +7,6 @@
 import { logger } from "@plane/logger";
 import type { TDocumentPayload, TPage } from "@plane/types";
 // services
-import { uuidPattern } from "@/lib/company-sso";
 import { AppError } from "@/lib/errors";
 import { APIService } from "../api.service";
 
@@ -20,17 +19,8 @@ export type TUserMention = {
 export abstract class PageCoreService extends APIService {
   protected abstract basePath: string;
 
-  async downloadImage(assetId: string, maxBytes: number): Promise<Buffer> {
-    if (!uuidPattern.test(assetId)) throw new AppError("Invalid asset");
-    const path = this.basePath.replace("/api/workspaces/", "/api/assets/v2/workspaces/");
-    const result = await this.get(path + "/" + assetId + "/", {
-      headers: this.getHeader(),
-      responseType: "arraybuffer",
-      maxRedirects: 0,
-      maxContentLength: maxBytes,
-    });
-    if (result.status !== 200 || !Buffer.isBuffer(result.data)) throw new AppError("Asset unavailable");
-    return result.data;
+  constructor() {
+    super();
   }
 
   async fetchDetails(pageId: string): Promise<TPage> {
@@ -125,7 +115,7 @@ export abstract class PageCoreService extends APIService {
     }
   }
 
-  async updateDescriptionBinary(pageId: string, data: TDocumentPayload & { name?: string }): Promise<any> {
+  async updateDescriptionBinary(pageId: string, data: TDocumentPayload): Promise<any> {
     try {
       const response = await this.patch(`${this.basePath}/pages/${encodeURIComponent(pageId)}/description/`, data, {
         headers: this.getHeader(),

@@ -8,7 +8,6 @@ import type { Request, Response } from "express";
 import { Effect, Schema, Cause } from "effect";
 import { Controller, Middleware, Post } from "@plane/decorators";
 import { logger } from "@plane/logger";
-import { getPageAccess } from "@/lib/company-sso";
 import { requireAuth, requireWorkspaceMembership } from "@/lib/auth-middleware";
 import { AppError } from "@/lib/errors";
 import { PdfExportRequestBody, PdfValidationError, PdfAuthenticationError } from "@/schema/pdf-export";
@@ -25,7 +24,7 @@ export class PdfExportController {
     requestId: string
   ): Effect.Effect<PdfExportInput, PdfValidationError | PdfAuthenticationError> {
     return Effect.gen(function* () {
-      const cookie = req.pageAuth?.headers.Cookie || req.headers.cookie || "";
+      const cookie = req.headers.cookie || "";
       if (!cookie) {
         return yield* Effect.fail(
           new PdfAuthenticationError({
@@ -56,7 +55,6 @@ export class PdfExportController {
         fileName: body.fileName,
         noAssets: body.noAssets,
         cookie,
-        auth: req.pageAuth,
         requestId,
       };
     });
@@ -125,18 +123,9 @@ export class PdfExportController {
 
     // Check if result is an error response
     if ("error" in result && "status" in result) {
-      if (req.pageAuth) return res.status(result.status).json({ code: "IDENTITY_UNAVAILABLE", request_id: requestId });
       return res.status(result.status).json({ message: result.error });
     }
 
-    if (req.pageAuth) {
-      try {
-        const grant = await getPageAccess(req.pageAuth, result.pageId);
-        if (grant.project_id !== req.body.projectId) throw new Error();
-      } catch {
-        return res.status(403).json({ code: "ACCESS_DENIED", request_id: requestId });
-      }
-    }
     // Success - send PDF
     const { pdfBuffer, outputFileName } = result;
 

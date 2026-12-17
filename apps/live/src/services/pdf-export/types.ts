@@ -17,7 +17,6 @@ export interface PdfExportInput {
   readonly pageOrientation?: "portrait" | "landscape";
   readonly fileName?: string;
   readonly noAssets?: boolean;
-  readonly auth?: import("@/lib/company-sso").ConnectionAuth;
   readonly cookie: string;
   readonly requestId: string;
 }

@@ -6,11 +6,7 @@
 
 import { Duration, Effect } from "effect";
 import sharp from "sharp";
-import { env } from "@/env";
-import {
-  getBinaryDataFromDocumentEditorHTMLString,
-  getAllDocumentFormatsFromDocumentEditorBinaryData,
-} from "@plane/editor/server";
+import { getAllDocumentFormatsFromDocumentEditorBinaryData } from "@plane/editor/server";
 import type { PDFExportMetadata, TipTapDocument } from "@/lib/pdf";
 import { renderPlaneDocToPdfBuffer } from "@/lib/pdf";
 import { fetchPublicImage } from "@/lib/public-image-fetch";
@@ -107,14 +103,7 @@ export class PdfExportService extends Effect.Service<PdfExportService>()("PdfExp
         yield* Effect.logDebug("PDF_EXPORT: Fetching page content", { requestId, pageId });
 
         const descriptionBinary = yield* tryAsync(
-          async () => {
-            const data = await pageService.fetchDescriptionBinary(pageId);
-            if (data.length || env.SSO_MODE !== "required") return data;
-            const page = await pageService.fetchDetails(pageId);
-            return Buffer.from(
-              getBinaryDataFromDocumentEditorHTMLString(page.description_html ?? "<p></p>", page.name) ?? []
-            );
-          },
+          () => pageService.fetchDescriptionBinary(pageId),
           (cause) =>
             new PdfContentFetchError({
               message: "Failed to fetch page content",
@@ -253,14 +242,6 @@ export class PdfExportService extends Effect.Service<PdfExportService>()("PdfExp
           );
 
         yield* Effect.gen(function* () {
-          if (env.SSO_MODE === "required") {
-            const downloads = assetIds.map((id): [string, () => Promise<Buffer>] => [
-              id,
-              () => pageService.downloadImage(id, MAX_IMAGE_DOWNLOAD_BYTES),
-            ]);
-            yield* Effect.forEach(downloads, processSingleImage, { concurrency: IMAGE_CONCURRENCY });
-            return;
-          }
           // Resolve URLs first (inside the deadline: each lookup is a network call)
           const resolvedUrlMap = yield* tryAsync(
             async () => {
@@ -359,9 +340,8 @@ export const exportToPdf = (
       workspaceSlug,
       projectId: projectId || null,
       cookie: input.cookie,
-      auth: input.auth,
       documentType,
-      userId: input.auth?.userId ?? "",
+      userId: "",
     });
 
     // Fetch content

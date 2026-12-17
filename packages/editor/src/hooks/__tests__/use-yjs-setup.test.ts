@@ -11,8 +11,6 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 import type { Doc } from "yjs";
-import { cacheKey } from "../company-sso-cache";
-import { CollaborationProvider, useCollaboration } from "../../contexts/collaboration-context";
 import { useYjsSetup } from "../use-yjs-setup";
 
 interface TestProvider extends EventEmitter {
@@ -27,12 +25,7 @@ interface TestProvider extends EventEmitter {
   destroy: Mock;
 }
 
-const testState = vi.hoisted(() => ({
-  providers: [] as TestProvider[],
-  keys: [] as string[],
-  drafts: new Map<string, string>(),
-  lateSync: undefined as (() => void) | undefined,
-}));
+const testState = vi.hoisted(() => ({ providers: [] as TestProvider[] }));
 
 vi.mock("@hocuspocus/provider", async () => {
   const { EventEmitter } = await import("node:events");
@@ -58,16 +51,7 @@ vi.mock("@hocuspocus/provider", async () => {
 
 vi.mock("y-indexeddb", () => ({
   IndexeddbPersistence: class {
-    doc: Doc;
-    constructor(key: string, doc: Doc) {
-      this.doc = doc;
-      const saved = testState.drafts.get(key);
-      if (saved) doc.getText("draft").insert(0, saved);
-      testState.keys.push(key);
-    }
-    on = vi.fn((_event: string, synced: () => void) => {
-      testState.lateSync = synced;
-    });
+    on = vi.fn();
     off = vi.fn();
     destroy = vi.fn();
   },
@@ -85,7 +69,6 @@ function Harness({ docId }: { docId: string }) {
 beforeEach(async () => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   testState.providers.length = 0;
-  testState.drafts.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -148,77 +131,4 @@ describe("collaboration forced disconnection", () => {
     expect(session?.state.stage).toEqual({ kind: "reconnecting", attempt: 1 });
     expect(provider.configuration.websocketProvider.shouldConnect).toBe(true);
   });
-});
-
-it("isolates keys across accounts, workspaces and escaped separators", () => {
-  expect(
-    new Set([
-      cacheKey("a", "w", "d"),
-      cacheKey("b", "w", "d"),
-      cacheKey("a", "x", "d"),
-      "d",
-      cacheKey("a:b", "c", "d"),
-      cacheKey("a", "b:c", "d"),
-    ]).size
-  ).toBe(6);
-});
-
-function Content() {
-  const { ydoc } = useCollaboration();
-  return ydoc.getText("draft").toString() || "empty";
-}
-it("waits for page access, drops offline sessions and ignores late results after switching users", async () => {
-  const show = async (userId: string, signal: AbortSignal, verify: () => Promise<boolean>) => {
-    await act(() =>
-      root.render(
-        createElement(CollaborationProvider, {
-          docId: "wiki",
-          serverUrl: "ws://localhost/live",
-          authToken: "test",
-          draftSession: { userId, workspaceId: "w", signal, verify },
-          // React requires this prop in the non-JSX createElement overload.
-          // oxlint-disable-next-line react/no-children-prop
-          children: createElement(Content),
-        })
-      )
-    );
-  };
-  testState.keys.length = 0;
-  testState.drafts.set(cacheKey("a", "w", "wiki"), "secret");
-  testState.drafts.set("wiki", "legacy");
-  const a = new AbortController();
-  let resolve!: (value: boolean) => void;
-  const pending = new Promise<boolean>((done) => {
-    resolve = done;
-  });
-  await show("a", a.signal, () => pending);
-  expect(testState.keys).toEqual([]);
-  expect(container.textContent).toBe("");
-  await act(() => resolve(true));
-  expect(testState.keys).toEqual([cacheKey("a", "w", "wiki")]);
-  const provider = testState.providers.at(-1)!;
-  expect(container.textContent).toBe("secret");
-  const lateSync = testState.lateSync!;
-  await act(() => {
-    window.dispatchEvent(new Event("offline"));
-  });
-  expect(provider.destroy).toHaveBeenCalledOnce();
-  expect(container.textContent).toBe("");
-  await act(() => {
-    a.abort();
-    window.dispatchEvent(new Event("online"));
-  });
-  const b = new AbortController();
-  const late = new Promise<boolean>((done) => {
-    resolve = done;
-  });
-  await show("a", new AbortController().signal, () => late);
-  await show("b", b.signal, async () => true);
-  await act(() => resolve(true));
-  await act(() => lateSync());
-  expect(container.textContent).toBe("empty");
-  expect(testState.keys).toEqual([cacheKey("a", "w", "wiki"), cacheKey("b", "w", "wiki")]);
-  await act(() => b.abort());
-  expect(container.textContent).toBe("");
-  expect(testState.providers.at(-1)?.destroy).toHaveBeenCalledOnce();
 });

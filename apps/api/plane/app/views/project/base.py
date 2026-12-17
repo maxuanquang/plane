@@ -16,7 +16,6 @@ from rest_framework import status
 from rest_framework.response import Response
 
 # Module imports
-from plane.company_sso import lifecycle
 from plane.app.permissions import ROLE, ProjectMemberPermission, allow_permission
 from plane.app.serializers import (
     DeployBoardSerializer,
@@ -256,7 +255,6 @@ class ProjectViewSet(BaseViewSet):
         serializer = ProjectListSerializer(project)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    @lifecycle.membership_write("create_project")
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def create(self, request, slug):
         workspace = Workspace.objects.get(slug=slug)
@@ -310,8 +308,7 @@ class ProjectViewSet(BaseViewSet):
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 
             # Create the model activity
-            lifecycle.dispatch(
-                model_activity,
+            model_activity.delay(
                 model_name="project",
                 model_id=str(project.id),
                 requested_data=request.data,
@@ -325,7 +322,6 @@ class ProjectViewSet(BaseViewSet):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @lifecycle.membership_write("edit_project")
     def partial_update(self, request, slug, pk=None):
         # try:
         is_workspace_admin = WorkspaceMember.objects.filter(
@@ -381,8 +377,7 @@ class ProjectViewSet(BaseViewSet):
 
             project = self.get_queryset().filter(pk=serializer.data["id"]).first()
 
-            lifecycle.dispatch(
-                model_activity,
+            model_activity.delay(
                 model_name="project",
                 model_id=str(project.id),
                 requested_data=request.data,
@@ -395,7 +390,6 @@ class ProjectViewSet(BaseViewSet):
             return Response(serializer.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @lifecycle.membership_write("delete_project")
     def destroy(self, request, slug, pk):
         if (
             WorkspaceMember.objects.filter(
@@ -414,8 +408,7 @@ class ProjectViewSet(BaseViewSet):
         ):
             project = Project.objects.get(pk=pk, workspace__slug=slug)
             project.delete()
-            lifecycle.dispatch(
-                webhook_activity,
+            webhook_activity.delay(
                 event="project",
                 verb="deleted",
                 field=None,
@@ -443,7 +436,6 @@ class ProjectViewSet(BaseViewSet):
 
 
 class ProjectArchiveUnarchiveEndpoint(BaseAPIView):
-    @lifecycle.membership_write("archive")
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def post(self, request, slug, project_id):
         project = Project.objects.get(pk=project_id, workspace__slug=slug)
@@ -452,7 +444,6 @@ class ProjectArchiveUnarchiveEndpoint(BaseAPIView):
         UserFavorite.objects.filter(workspace__slug=slug, project=project_id).delete()
         return Response({"archived_at": str(project.archived_at)}, status=status.HTTP_200_OK)
 
-    @lifecycle.membership_write("restore")
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER])
     def delete(self, request, slug, project_id):
         project = Project.objects.get(pk=project_id, workspace__slug=slug)
@@ -500,16 +491,17 @@ class ProjectUserViewsEndpoint(BaseAPIView):
         if project_member is None:
             return Response({"error": "Forbidden"}, status=status.HTTP_403_FORBIDDEN)
 
-        fields = ("view_props", "default_props", "preferences", "sort_order")
-        updates = {key: request.data[key] for key in fields if key in request.data}
-        if not lifecycle.required():
-            for key, value in updates.items():
-                setattr(project_member, key, value)
-            project_member.save()
-        elif updates and not ProjectMember.objects.filter(pk=project_member.pk, is_active=True).update(
-            **updates, updated_at=timezone.now(), updated_by=request.user
-        ):
-            return Response(status=status.HTTP_403_FORBIDDEN)
+        view_props = project_member.view_props
+        default_props = project_member.default_props
+        preferences = project_member.preferences
+        sort_order = project_member.sort_order
+
+        project_member.view_props = request.data.get("view_props", view_props)
+        project_member.default_props = request.data.get("default_props", default_props)
+        project_member.preferences = request.data.get("preferences", preferences)
+        project_member.sort_order = request.data.get("sort_order", sort_order)
+
+        project_member.save()
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 

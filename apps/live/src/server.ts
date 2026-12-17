@@ -65,8 +65,7 @@ export class Server {
     // Middleware for response compression
     this.app.use(compression({ level: env.COMPRESSION_LEVEL, threshold: env.COMPRESSION_THRESHOLD }));
     // Logging middleware
-    // The default request logger includes headers and query parameters.
-    if (env.SSO_MODE !== "required") this.app.use(loggerMiddleware);
+    this.app.use(loggerMiddleware);
     // Body parsing middleware
     this.app.use(express.json());
     this.app.use(express.urlencoded({ extended: true }));

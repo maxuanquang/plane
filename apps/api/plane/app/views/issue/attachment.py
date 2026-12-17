@@ -18,7 +18,6 @@ from rest_framework import status
 from rest_framework.parsers import MultiPartParser, FormParser
 
 # Module imports
-from plane.company_sso.assets import asset_endpoint, upload_data
 from .. import BaseAPIView
 from plane.app.serializers import IssueAttachmentSerializer
 from plane.db.models import FileAsset, Issue, Workspace
@@ -119,7 +118,6 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
     model = FileAsset
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
-    @asset_endpoint
     def post(self, request, slug, project_id, issue_id):
         # A restricted guest may only add attachments to issues they created,
         # mirroring the issue-detail visibility rule.
@@ -162,7 +160,11 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
             entity_type=FileAsset.EntityTypeContext.ISSUE_ATTACHMENT,
         )
 
-        presigned_url = upload_data(request, asset, S3Storage)
+        # Get the presigned URL
+        storage = S3Storage(request=request)
+
+        # Generate a presigned URL to share an S3 object
+        presigned_url = storage.generate_presigned_post(object_name=asset_key, file_type=type, file_size=size_limit)
 
         # Return the presigned URL
         return Response(
@@ -176,7 +178,6 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
         )
 
     @allow_permission([ROLE.ADMIN], creator=True, model=FileAsset)
-    @asset_endpoint
     def delete(self, request, slug, project_id, issue_id, pk):
         issue_attachment = FileAsset.objects.get(
             pk=pk, workspace__slug=slug, project_id=project_id, issue_id=issue_id
@@ -200,7 +201,6 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
-    @asset_endpoint
     def get(self, request, slug, project_id, issue_id, pk=None):
         # A restricted guest may only see attachments of issues they created,
         # mirroring the issue-detail visibility rule.
@@ -241,7 +241,6 @@ class IssueAttachmentV2Endpoint(BaseAPIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
-    @asset_endpoint
     def patch(self, request, slug, project_id, issue_id, pk):
         # A restricted guest may only touch attachments of issues they created,
         # mirroring the issue-detail visibility rule.

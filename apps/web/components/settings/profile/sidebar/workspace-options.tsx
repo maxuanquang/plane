@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
+import { isCompanySSO } from "@/lib/company-sso/session";
 import { MailOutline, PlusCircleOutline } from "@makeplane/propel/icons";
 import { observer } from "mobx-react";
 // plane imports
@@ -39,7 +39,7 @@ export const ProfileSettingsSidebarWorkspaceOptions = observer(function ProfileS
           />
         ))}
         <div className="mt-1.5">
-          {!companySession && (
+          {!isCompanySSO() && (
             <SettingsSidebarItem
               as="link"
               href="/create-workspace/"
@@ -52,7 +52,7 @@ export const ProfileSettingsSidebarWorkspaceOptions = observer(function ProfileS
             as="link"
             href="/invitations/"
             icon={MailOutline}
-            label={companySession ? t("invitations") : t("workspace_invites")}
+            label={t("workspace_invites")}
             isActive={false}
           />
         </div>

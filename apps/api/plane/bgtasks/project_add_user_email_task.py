@@ -14,7 +14,6 @@ from django.template.loader import render_to_string
 
 
 # Module imports
-from plane.company_sso.mail import legacy_mail_enabled
 from plane.license.utils.instance_value import get_email_configuration
 from plane.utils.email import generate_plain_text_from_html
 from plane.utils.exception_logger import log_exception
@@ -24,9 +23,6 @@ from plane.db.models import User
 
 @shared_task
 def project_add_user_email(current_site, project_member_id, invitor_id):
-    if not legacy_mail_enabled():
-        return
-
     try:
         # Get the invitor
         invitor = User.objects.get(pk=invitor_id)

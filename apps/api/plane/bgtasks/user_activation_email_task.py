@@ -13,7 +13,6 @@ from django.template.loader import render_to_string
 from celery import shared_task
 
 # Module imports
-from plane.company_sso.mail import legacy_mail_enabled
 from plane.db.models import User
 from plane.license.utils.instance_value import get_email_configuration
 from plane.utils.email import generate_plain_text_from_html
@@ -22,9 +21,6 @@ from plane.utils.exception_logger import log_exception
 
 @shared_task
 def user_activation_email(current_site, user_id):
-    if not legacy_mail_enabled():
-        return
-
     try:
         # Send email to user when account is activated
         user = User.objects.get(id=user_id)

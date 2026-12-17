@@ -63,8 +63,6 @@ dependencies = [
     # requests — used directly for webhook delivery & link unfurling; pinned to
     # >=2.32 for the get_connection_with_tls_context adapter hook (SSRF IP pinning)
     "requests==2.33.0",
-    # async JWKS retrieval with a total deadline
-    "httpx==0.28.1",
     # password validator
     "zxcvbn==4.4.28",
     # timezone
@@ -112,6 +110,7 @@ test = [
     "factory-boy==3.3.0",
     "freezegun==1.2.2",
     "coverage==7.2.7",
+    "httpx==0.28.1",
 ]
 
 [tool.uv]

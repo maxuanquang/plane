@@ -11,4 +11,7 @@ export default function WorkspaceInvitationsLayout() {
   return <Outlet />;
 }
 
-export const meta: Route.MetaFunction = () => [{ title: "Workspace Invitations" }];
+export const meta: Route.MetaFunction = () => [
+  { title: "Workspace Invitations" },
+  { name: "referrer", content: "no-referrer" },
+];

@@ -4,8 +4,10 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
-import { CompanyInvitations } from "@/components/company-sso/invitations";
+import { useState } from "react";
+import { useTranslation } from "@plane/i18n";
+import { setToast } from "@plane/blocks/toast";
+import { invitationResult, isCompanySSO } from "@/lib/company-sso/session";
 import { observer } from "mobx-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -18,7 +20,7 @@ import { EmptyStateDetailed } from "@plane/blocks/empty-state";
 // components
 import { LogoSpinner } from "@/components/common/logo-spinner";
 // constants
-import { WORKSPACE_INVITATION } from "@plane/constants";
+import { ROLE, WORKSPACE_INVITATION } from "@plane/constants";
 import { SLUG_REGEX } from "@plane/utils";
 // helpers
 import { EPageTypes } from "@/helpers/authentication.helper";
@@ -54,27 +56,37 @@ function WorkspaceInvitationPage() {
       : null
   );
 
-  const handleAccept = () => {
-    if (!invitationDetail || !slug || !invitation_id) return;
-    workspaceService
-      .joinWorkspace(slug, invitation_id, {
-        accepted: true,
-        token: token,
-      })
-      .then(() => router.push(invitationDetail.email === currentUser?.email ? `/${slug}` : "/"))
-      .catch((err: unknown) => console.error(err));
+  const { t } = useTranslation();
+  const [submitting, setSubmitting] = useState(false);
+  const respond = async (accepted: boolean) => {
+    if (!invitationDetail || !slug || !invitation_id || submitting || (!accepted && !token)) return;
+    setSubmitting(true);
+    try {
+      await workspaceService.joinWorkspace(slug, invitation_id, { accepted, token });
+      if (isCompanySSO()) {
+        // Recheck membership and discard the token URL and all stale workspace data.
+        window.location.replace(invitationResult(accepted, slug));
+      } else {
+        router.push(accepted && invitationDetail.email === currentUser?.email ? `/${slug}` : "/");
+      }
+    } catch {
+      setSubmitting(false);
+      setToast({ type: "error", title: t("error"), message: t("something_went_wrong_please_try_again") });
+    }
   };
 
-  const handleReject = () => {
-    if (!invitationDetail || !token || !slug || !invitation_id) return;
-    void workspaceService
-      .joinWorkspace(slug, invitation_id, {
-        accepted: false,
-        token: token,
-      })
-      .then(() => router.push("/"))
-      .catch((err: unknown) => console.error(err));
-  };
+  if (isCompanySSO() && (error || invitationDetail?.responded_at || !invitation_id || !slug)) {
+    return (
+      <div className="grid h-full place-items-center">
+        <EmptyStateDetailed
+          align="center"
+          assetKey="invalid-link"
+          title={t("no_pending_invites")}
+          actions={[{ label: t("go_home"), variant: "primary", onClick: () => window.location.replace("/") }]}
+        />
+      </div>
+    );
+  }
 
   return (
     <AuthenticationWrapper pageType={EPageTypes.PUBLIC}>
@@ -92,10 +104,14 @@ function WorkspaceInvitationPage() {
               align="center"
               assetKey="inbox"
               title={`You have been invited to ${invitationDetail.workspace.name}`}
-              description="Your workspace is where you'll create projects, collaborate on your work items, and organize different streams of work in your Plane account."
+              description={
+                isCompanySSO()
+                  ? ROLE[invitationDetail.role]
+                  : "Your workspace is where you'll create projects, collaborate on your work items, and organize different streams of work in your Plane account."
+              }
               actions={[
-                { label: "Accept", variant: "primary", onClick: handleAccept },
-                { label: "Ignore", variant: "secondary", onClick: handleReject },
+                { label: "Accept", variant: "primary", onClick: () => void respond(true) },
+                { label: "Ignore", variant: "secondary", onClick: () => void respond(false) },
               ]}
             />
           )
@@ -169,7 +185,4 @@ function WorkspaceInvitationPage() {
   );
 }
 
-const LegacyPage = observer(WorkspaceInvitationPage);
-export default function InvitationsPage() {
-  return companySession ? <CompanyInvitations /> : <LegacyPage />;
-}
+export default observer(WorkspaceInvitationPage);

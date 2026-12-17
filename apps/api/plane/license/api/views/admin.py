@@ -7,7 +7,8 @@ from urllib.parse import urlencode, urljoin
 import uuid
 
 # Django imports
-from django.http import HttpResponseRedirect
+from django.conf import settings
+from django.http import HttpResponseForbidden, HttpResponseRedirect
 from django.views import View
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
@@ -22,6 +23,8 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny
 
 # Module imports
+from plane.company_sso.sessions import eligible, is_admin, matching_identity, stamp
+from plane.company_sso.models import Identity
 from .base import BaseAPIView
 from plane.license.api.permissions import InstanceAdminPermission
 from plane.license.api.serializers import (
@@ -65,6 +68,13 @@ class InstanceAdminEndpoint(BaseAPIView):
         # Fetch the user
         user = User.objects.get(email=email)
 
+        if settings.SSO_MODE == "required" and (
+            not user.has_usable_password()
+            or not user.is_active
+            or user.is_bot
+            or not Identity.objects.filter(user=user, disabled_at=None, tenant_id=settings.ENTRA_TENANT_ID).exists()
+        ):
+            return Response(status=status.HTTP_403_FORBIDDEN)
         instance_admin = InstanceAdmin.objects.create(instance=instance, user=user, role=role)
         serializer = InstanceAdminSerializer(instance_admin)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -284,6 +294,14 @@ class InstanceAdminSignInEndpoint(View):
     @throttle_auth_redirect(is_admin=True)
     @invalidate_cache(path="/api/instances/", user=False)
     def post(self, request):
+        if settings.SSO_MODE == "required":
+            identity = matching_identity(request.gateway_claims)
+            if (
+                not eligible(identity)
+                or not is_admin(identity)
+                or request.POST.get("email", "").strip().lower() != identity.user.email
+            ):
+                return HttpResponseForbidden()
         # Check instance first
         instance = Instance.objects.first()
         if instance is None:
@@ -377,12 +395,6 @@ class InstanceAdminSignInEndpoint(View):
             )
             return HttpResponseRedirect(url)
 
-        if hasattr(request, "sso_identity") and request.sso_identity.user_id != user.pk:
-            from plane.company_sso.guard import failure
-            from plane.company_sso.errors import SSOError
-
-            return failure(SSOError("ACCESS_DENIED", 403))
-
         # Check password of the user
         if not user.check_password(password):
             exc = AuthenticationException(
@@ -408,21 +420,21 @@ class InstanceAdminSignInEndpoint(View):
                 "?" + urlencode(exc.get_error_dict()),
             )
             return HttpResponseRedirect(url)
+        if settings.SSO_MODE == "required" and user.pk != identity.user_id:
+            return HttpResponseForbidden()
         # settings last active for the user
         user.is_active = True
         user.last_active = timezone.now()
         user.last_login_time = timezone.now()
         user.last_login_ip = get_client_ip(request=request)
-        user.last_login_uagent = request.META.get("HTTP_USER_AGENT")
+        user.last_login_uagent = request.META.get("HTTP_USER_AGENT", "")
         user.token_updated_at = timezone.now()
         user.save()
 
         # get tokens for user
         user_login(request=request, user=user, is_admin=True)
-        if hasattr(request, "sso_identity"):
-            from plane.company_sso.sessions import bind_session
-
-            bind_session(request.session, request.sso_identity, request.sso_principal)
+        if settings.SSO_MODE == "required":
+            stamp(request, identity, "admin")
         url = urljoin(base_host(request=request, is_admin=True), "general/")
         return HttpResponseRedirect(url)
 

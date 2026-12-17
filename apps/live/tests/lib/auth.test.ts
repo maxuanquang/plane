@@ -6,7 +6,6 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/env", () => ({ env: { SSO_MODE: "off" } }));
 const { currentUser, getPageAccess } = vi.hoisted(() => ({ currentUser: vi.fn(), getPageAccess: vi.fn() }));
 vi.mock("@/services/user.service", () => ({
   UserService: class {

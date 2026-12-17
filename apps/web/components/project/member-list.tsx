@@ -4,8 +4,6 @@
  * See the LICENSE file for details.
  */
 
-import { canManageProjectInvitations } from "@/lib/company-sso/invitations";
-import { companySession } from "@/services/company-sso.service";
 import { useState } from "react";
 import { observer } from "mobx-react";
 // plane imports
@@ -37,7 +35,7 @@ export const ProjectMemberList = observer(function ProjectMemberList(props: TPro
   const {
     project: { projectMemberIds, getFilteredProjectMemberDetails, filters },
   } = useMember();
-  const { allowPermissions, workspaceProjectsPermissions } = useUserPermissions();
+  const { allowPermissions } = useUserPermissions();
 
   const { t } = useTranslation();
 
@@ -56,9 +54,7 @@ export const ProjectMemberList = observer(function ProjectMemberList(props: TPro
     projectId ? getFilteredProjectMemberDetails(memberId, projectId.toString()) : null
   );
 
-  const isAdmin = companySession
-    ? canManageProjectInvitations(workspaceProjectsPermissions, workspaceSlug, projectId)
-    : allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.PROJECT);
+  const isAdmin = allowPermissions([EUserPermissions.ADMIN], EUserPermissionsLevel.PROJECT);
 
   // Handler for role filter updates
   const handleRoleFilterUpdate = (role: string) => {
@@ -107,7 +103,7 @@ export const ProjectMemberList = observer(function ProjectMemberList(props: TPro
               variant="primary"
               size="md"
               stretch="auto"
-              label={companySession ? t("common.invite") : t("add_member")}
+              label={t("add_member")}
               onClick={() => {
                 setInviteModal(true);
               }}

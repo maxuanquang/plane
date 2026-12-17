@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
+import { isCompanySSO } from "@/lib/company-sso/session";
 import Link from "next/link";
 // ui
 import { Button } from "@makeplane/propel/components/button";
@@ -32,7 +32,7 @@ export function NotAWorkspaceMember() {
               nativeButton={false}
               render={<Link href="/invitations" />}
             />
-            {!companySession && (
+            {!isCompanySSO() && (
               <Button
                 variant="primary"
                 size="sm"

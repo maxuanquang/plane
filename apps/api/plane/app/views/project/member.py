@@ -8,11 +8,9 @@ import uuid
 from rest_framework.response import Response
 from rest_framework import status
 from django.db.models import Min
-from django.utils import timezone
 
 # Module imports
 from .base import BaseViewSet, BaseAPIView
-from plane.company_sso import lifecycle
 from plane.app.serializers import (
     ProjectMemberSerializer,
     ProjectMemberAdminSerializer,
@@ -57,7 +55,6 @@ class ProjectMemberViewSet(BaseViewSet):
             .select_related("workspace", "workspace__owner")
         )
 
-    @lifecycle.membership_write("grant")
     @allow_permission([ROLE.ADMIN])
     def create(self, request, slug, project_id):
         # Get the list of members to be added to the project and their roles i.e. the user_id and the role
@@ -95,12 +92,6 @@ class ProjectMemberViewSet(BaseViewSet):
             if member_id in member_roles:
                 return Response({"error": "Each member can only be added once"}, status=status.HTTP_400_BAD_REQUEST)
             member_roles[member_id] = role
-
-        if lifecycle.required():
-            scope = lifecycle.Scope.resolve(slug, project_id)
-            lifecycle.grant_members(request.sso_identity, scope, member_roles)
-            rows = lifecycle.project_members(scope.workspace_id, project_id).filter(member_id__in=member_roles)
-            return Response(ProjectMemberRoleSerializer(rows, many=True).data, status=status.HTTP_201_CREATED)
 
         # check the workspace role of the new user
         for member in member_roles:
@@ -264,7 +255,6 @@ class ProjectMemberViewSet(BaseViewSet):
         )
 
     # Only project admins (or workspace admins in the project) may edit membership rows
-    @lifecycle.membership_write("member")
     @allow_permission([ROLE.ADMIN])
     def partial_update(self, request, slug, project_id, pk):
         project_member = ProjectMember.objects.get(pk=pk, workspace__slug=slug, project_id=project_id, is_active=True)
@@ -353,20 +343,12 @@ class ProjectMemberViewSet(BaseViewSet):
         serializer = ProjectMemberSerializer(project_member, data=request.data, partial=True)
 
         if serializer.is_valid():
-            if lifecycle.required():
-                if not ProjectMember.objects.filter(pk=project_member.pk, is_active=True).update(
-                    updated_at=timezone.now(), updated_by=request.user, **serializer.validated_data
-                ):
-                    return Response(status=status.HTTP_403_FORBIDDEN)
-                project_member.refresh_from_db()
-            else:
-                serializer.save()
+            serializer.save()
             return Response(
                 _without_personal_fields(serializer.data, project_member, request.user), status=status.HTTP_200_OK
             )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @lifecycle.membership_write("member")
     @allow_permission([ROLE.ADMIN])
     def destroy(self, request, slug, project_id, pk):
         project_member = ProjectMember.objects.get(
@@ -397,10 +379,9 @@ class ProjectMemberViewSet(BaseViewSet):
             )
 
         project_member.is_active = False
-        project_member.save(update_fields=["is_active", "updated_at", "updated_by"])
+        project_member.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @lifecycle.membership_write("leave")
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])
     def leave(self, request, slug, project_id):
         project_member = ProjectMember.objects.get(
@@ -426,7 +407,7 @@ class ProjectMemberViewSet(BaseViewSet):
             )
         # Deactivate the user
         project_member.is_active = False
-        project_member.save(update_fields=["is_active", "updated_at", "updated_by"])
+        project_member.save()
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -481,15 +462,9 @@ class ProjectMemberPreferenceEndpoint(BaseAPIView):
         serializer = ProjectMemberPreferenceSerializer(project_member, {"preferences": request.data}, partial=True)
 
         if serializer.is_valid():
-            if not lifecycle.required():
-                serializer.save()
-                return Response({"preferences": serializer.data["preferences"]}, status=status.HTTP_200_OK)
-            if not ProjectMember.objects.filter(pk=project_member.pk, is_active=True).update(
-                preferences=serializer.validated_data["preferences"], updated_at=timezone.now(), updated_by=request.user
-            ):
-                return Response(status=status.HTTP_403_FORBIDDEN)
+            serializer.save()
 
-            return Response({"preferences": serializer.validated_data["preferences"]}, status=status.HTTP_200_OK)
+            return Response({"preferences": serializer.data["preferences"]}, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST])

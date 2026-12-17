@@ -3,7 +3,6 @@
 # See the LICENSE file for details.
 
 # Module imports
-from django.conf import settings
 from plane.db.models import (
     ProjectMember,
     ProjectMemberInvite,
@@ -19,7 +18,7 @@ def can_claim_invites_by_email(user):
     Only a verified email can. An instance without SMTP cannot verify one, so there the
     invitee joins with the invite link (and its token) that the admin shares.
     """
-    return settings.SSO_CONFIG.mode != "required" and user.is_email_verified
+    return user.is_email_verified
 
 
 def process_workspace_project_invitations(user):

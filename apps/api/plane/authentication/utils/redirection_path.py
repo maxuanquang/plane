@@ -6,17 +6,6 @@ from plane.db.models import Profile, Workspace, WorkspaceMemberInvite
 
 
 def get_redirection_path(user):
-    from plane.company_sso.lifecycle import required
-
-    if required():
-        from plane.company_sso.state import AccessState
-        from plane.company_sso.models import Identity
-        from django.db import DEFAULT_DB_ALIAS
-
-        actor = Identity.objects.using(DEFAULT_DB_ALIAS).filter(user=user, disabled_at=None).first()
-        if not actor:
-            return "invitations"
-        return AccessState.read(actor, "/")["redirect_to"].lstrip("/")
     # Handle redirections
     profile, _ = Profile.objects.get_or_create(user=user)
 

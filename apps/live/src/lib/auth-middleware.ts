@@ -8,8 +8,6 @@ import { timingSafeEqual } from "node:crypto";
 import type { Request, RequestHandler, Response, NextFunction } from "express";
 import { logger } from "@plane/logger";
 import { env } from "@/env";
-import { connectionAuth, getPageAccess } from "./company-sso";
-import type { ConnectionAuth } from "./company-sso";
 import { AppError } from "@/lib/errors";
 import { UserService } from "@/services/user.service";
 
@@ -56,23 +54,6 @@ const logGuardFailure = (operation: string, error: unknown) =>
  * Apply it with `@Middleware(requireAuth)`.
  */
 export const requireAuth: RequestHandler = async (req, res, next) => {
-  if (env.SSO_MODE === "required") {
-    res.setHeader("Cache-Control", "private, no-store");
-    try {
-      const auth = connectionAuth(req.headers, req.body?.workspaceSlug, true);
-      const user = await new UserService().currentUser(auth);
-      req.userId = auth.userId = user.id;
-      const grant = await getPageAccess(auth, req.body?.pageId, true);
-      if (req.body.projectId && req.body.projectId !== grant.project_id) throw new Error();
-      req.body.projectId = grant.project_id;
-      req.pageAuth = auth;
-    } catch {
-      res.status(403).json({ code: "ACCESS_DENIED", request_id: crypto.randomUUID() });
-      return;
-    }
-    next();
-    return;
-  }
   const cookie = req.headers.cookie;
   if (!cookie) {
     res.status(401).json({ error: "Authentication required", code: "INVALID_CREDENTIALS" });
@@ -105,10 +86,6 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
  * `@Middleware(requireAuth)` then `@Middleware(requireWorkspaceMembership)`.
  */
 export const requireWorkspaceMembership: RequestHandler = async (req, res, next) => {
-  if (req.pageAuth) {
-    next();
-    return;
-  } // API page grant already checks workspace membership.
   const denied = () =>
     res.status(403).json({ error: "You do not have access to this workspace", code: "WORKSPACE_ACCESS_DENIED" });
   if (!req.userId) {
@@ -142,7 +119,6 @@ declare global {
     interface Request {
       // Set by requireAuth: the authenticated caller's Plane user id.
       userId?: string;
-      pageAuth?: ConnectionAuth;
     }
   }
 }

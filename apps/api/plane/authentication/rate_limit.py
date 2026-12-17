@@ -7,7 +7,7 @@ import os
 from functools import wraps
 
 # Third party imports
-from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle, UserRateThrottle
 from rest_framework import status
 from rest_framework.response import Response
 
@@ -21,6 +21,14 @@ from plane.authentication.adapter.error import (
 )
 from plane.authentication.utils.host import base_host
 from plane.utils.path_validator import get_safe_redirect_url
+
+
+class BootstrapThrottle(AnonRateThrottle):
+    def get_ident(self, request):
+        claims = getattr(request, "gateway_claims", None)
+        if claims:
+            return f"gateway_{claims.tenant_id}_{claims.object_id}"
+        return super().get_ident(request)
 
 
 class AuthenticationThrottle(SimpleRateThrottle):

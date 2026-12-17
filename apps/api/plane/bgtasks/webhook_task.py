@@ -23,7 +23,6 @@ from django.template.loader import render_to_string
 from django.core.exceptions import ObjectDoesNotExist
 
 # Module imports
-from plane.company_sso.mail import legacy_mail_enabled
 from plane.api.serializers import (
     CycleIssueSerializer,
     CycleSerializer,
@@ -187,9 +186,6 @@ def send_webhook_deactivation_email(webhook_id: str, receiver_id: str, current_s
         current_site (str): Current site URL
         reason (str): Reason for webhook deactivation
     """
-    if not legacy_mail_enabled():
-        return
-
     try:
         (
             EMAIL_HOST,

@@ -3,6 +3,8 @@
 # See the LICENSE file for details.
 
 # Django imports
+from django.conf import settings
+from django.http import HttpResponseForbidden
 from django.shortcuts import render
 
 # Third party imports
@@ -23,10 +25,11 @@ from plane.authentication.adapter.error import (
 from django.middleware.csrf import get_token
 from plane.utils.cache import invalidate_cache
 from plane.authentication.utils.host import base_host
-from plane.authentication.rate_limit import AuthenticationThrottle
+from plane.authentication.rate_limit import AuthenticationThrottle, BootstrapThrottle
 
 
 class CSRFTokenEndpoint(APIView):
+    throttle_classes = [BootstrapThrottle]
     permission_classes = [AllowAny]
 
     def get(self, request):
@@ -38,6 +41,8 @@ class CSRFTokenEndpoint(APIView):
 
 def csrf_failure(request, reason=""):
     """Custom CSRF failure view"""
+    if settings.SSO_MODE == "required":
+        return HttpResponseForbidden()
     return render(
         request,
         "csrf_failure.html",

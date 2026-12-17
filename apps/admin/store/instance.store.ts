@@ -105,11 +105,7 @@ export class InstanceStore implements IInstanceStore {
       this.error = undefined;
       const instanceInfo = await this.instanceService.info();
       // handling the new user popup toggle
-      if (
-        this.instance === undefined &&
-        !instanceInfo?.config?.sso_required &&
-        !instanceInfo?.instance?.workspaces_exist
-      )
+      if (this.instance === undefined && !instanceInfo?.instance?.workspaces_exist)
         this.store.theme.toggleNewUserPopup();
       runInAction(() => {
         // console.log("instanceInfo: ", instanceInfo);
@@ -188,7 +184,7 @@ export class InstanceStore implements IInstanceStore {
       const response = await this.instanceService.updateConfigurations(data);
       runInAction(() => {
         this.instanceConfigurations = this.instanceConfigurations?.map((config) => {
-          const item = response.find((entry) => entry.key === config.key);
+          const item = response.find((item) => item.key === config.key);
           if (item) return item;
           return config;
         });

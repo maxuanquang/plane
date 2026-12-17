@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
+import { isCompanySSO } from "@/lib/company-sso/session";
 import { useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -47,10 +47,10 @@ export const WorkspaceMembersList = observer(function WorkspaceMembersList(props
   const { t } = useTranslation();
   // fetching workspace invitations
   useSWR(
-    workspaceSlug ? `WORKSPACE_MEMBERS_AND_MEMBER_INVITATIONS_${workspaceSlug.toString()}` : null,
+    workspaceSlug ? `WORKSPACE_MEMBERS_AND_MEMBER_INVITATIONS_${isAdmin}_${workspaceSlug.toString()}` : null,
     workspaceSlug
       ? async () => {
-          if (!companySession) await fetchWorkspaceMemberInvitations(workspaceSlug.toString());
+          if (isAdmin || !isCompanySSO()) await fetchWorkspaceMemberInvitations(workspaceSlug.toString());
           await fetchWorkspaceMembers(workspaceSlug.toString());
         }
       : null
@@ -82,7 +82,7 @@ export const WorkspaceMembersList = observer(function WorkspaceMembersList(props
           />
         )}
       </div>
-      {!companySession && isAdmin && searchedInvitationsIds && searchedInvitationsIds.length > 0 && (
+      {isAdmin && searchedInvitationsIds && searchedInvitationsIds.length > 0 && (
         <div className="shrink-0 pt-4">
           <Collapsible
             open={showPendingInvites}
