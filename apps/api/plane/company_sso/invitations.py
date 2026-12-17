@@ -16,6 +16,7 @@ from .audit import audit_event
 from .config import SSOConfig
 from .errors import SSOError
 from .locks import LockKeys, lock_rows
+from .memberships import accept_membership, grant_project_membership, invalidate_membership_on_commit
 from .models import CloseReason, Identity, Invitation
 from .scopes import Scope, project_members, project_role_allowed, workspace_members
 
@@ -280,3 +281,96 @@ class InvitationService:
                 self._close(actor, invitation, now, CloseReason.EXPIRED)
             else:
                 self._close(actor, invitation, now, CloseReason.REVOKED)
+
+    @transaction.atomic(using=DEFAULT_DB_ALIAS)
+    def accept(self, actor: Identity, id: UUID, revision: int) -> None:
+        if type(revision) is not int or revision < 1:
+            raise SSOError("INVALID_REQUEST", 400)
+
+        invitations = _invitations().filter(pk=id, invitee_id=actor.pk)
+        snapshot = invitations.select_related("inviter", "workspace", "project__workspace").first()
+        if snapshot is None:
+            raise SSOError("INVITE_UNAVAILABLE", 409)
+        workspace = snapshot.workspace if snapshot.project_id is None else snapshot.project.workspace
+        scope = Scope(workspace.pk, workspace.slug, snapshot.project_id)
+        try:
+            _locked_scope(scope, [actor, snapshot.inviter], invitations)
+        except SSOError as error:
+            if error.code != "NOT_FOUND":
+                raise
+            raise SSOError("INVITE_UNAVAILABLE", 409) from error
+
+        now = timezone.now()
+        invitation = self.available(
+            invitations.filter(**scope.invitation_keys(), invitee__user_id=actor.user_id),
+            now,
+            exclude_members=False,
+        ).first()
+        if invitation is None:
+            raise SSOError("INVITE_UNAVAILABLE", 409)
+        if invitation.revision != revision:
+            raise SSOError("INVITE_CHANGED", 409)
+
+        reason = accept_membership(scope, actor.user_id, invitation)
+        self._close(actor, invitation, now, reason)
+        invalidate_membership_on_commit(scope)
+
+    @transaction.atomic(using=DEFAULT_DB_ALIAS)
+    def grant_project(self, actor: Identity, member: Identity, scope: Scope, role: int) -> None:
+        _role(role)
+        if scope.project_id is None:
+            raise SSOError("INVALID_REQUEST", 400)
+        pending = _invitations().filter(project_id=scope.project_id, invitee_id=member.pk, closed_at__isnull=True)
+        _locked_scope(scope, [actor, member], pending)
+        self._require_actor(actor)
+        if not self._eligible().filter(pk=member.pk, user_id=member.user_id).exists():
+            raise SSOError("INVITE_UNAVAILABLE", 409)
+
+        workspace_roles = dict(
+            workspace_members(scope.workspace_id)
+            .filter(member_id__in=[actor.user_id, member.user_id], is_active=True)
+            .values_list("member_id", "role")
+        )
+        memberships = {
+            row.member_id: row
+            for row in project_members(scope.workspace_id, scope.project_id).filter(
+                member_id__in=[actor.user_id, member.user_id]
+            )
+        }
+        requester = memberships.get(actor.user_id)
+        workspace_admin = workspace_roles.get(actor.user_id) == 20
+        if (
+            actor.user_id not in workspace_roles
+            or requester is None
+            or not requester.is_active
+            or (requester.role != 20 and not workspace_admin)
+        ):
+            raise SSOError("ACCESS_DENIED", 403)
+
+        workspace_role = workspace_roles.get(member.user_id)
+        if workspace_role is None or not project_role_allowed(workspace_role, role):
+            raise SSOError("INVITE_UNAVAILABLE", 409)
+        existing = memberships.get(member.user_id)
+        if (
+            not workspace_admin
+            and existing is not None
+            and existing.is_active
+            and existing.role != role
+            and existing.role >= requester.role
+        ):
+            raise SSOError("ACCESS_DENIED", 403)
+
+        grant_project_membership(scope, member.user_id, role, existing)
+        audit_event(
+            action="project_member_grant",
+            reason="direct_grant",
+            result="applied",
+            request_id=self.request_id,
+            identity_id=member.pk,
+            operator_id=actor.user_id,
+        )
+        now = timezone.now()
+        for invitation in pending:
+            reason = CloseReason.EXPIRED if invitation.expires_at <= now else CloseReason.ALREADY_MEMBER
+            self._close(actor, invitation, now, reason)
+        invalidate_membership_on_commit(scope)
