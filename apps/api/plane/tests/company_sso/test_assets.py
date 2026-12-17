@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 from urllib.parse import urlsplit
 
 from django.test import Client
@@ -14,7 +14,8 @@ from django.utils import timezone
 from plane.company_sso.identity import IdentityService
 from plane.company_sso.sessions import bind_session
 from plane.settings.storage import S3Storage
-from plane.db.models import FileAsset, Issue, Page, ProjectPage, ProjectMember, WorkspaceMember
+from plane.db.models import FileAsset, Issue, Page, Project, ProjectPage, ProjectMember, WorkspaceMember
+from plane.db.models.project import ProjectNetwork
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -53,7 +54,23 @@ def upload(client, url, data=b"png", **headers):
     return client.post(url, {"file": SimpleUploadedFile("a.png", data)}, **headers)
 
 
-def test_personal(actor, csrf_client, signed, verifier, settings):
+@pytest.fixture
+def second_actor(actor, signed, verifier):
+    token = signed(
+        email="outside@corp.example", custom={"identity": {"tid": str(actor.tenant_id), "oid": str(uuid4())}}
+    )
+    principal = verifier.verify(token)
+    other = IdentityService.resolve(principal)
+    outsider = Client(enforce_csrf_checks=True, HTTP_CF_ACCESS_JWT_ASSERTION=token, HTTP_USER_AGENT="test")
+    outsider.force_login(other.user)
+    session = outsider.session
+    bind_session(session, other, principal)
+    session.save()
+    assert outsider.get("/api/users/me/").status_code == 200
+    return other, outsider
+
+
+def test_personal(actor, csrf_client, second_actor, settings):
     path = "/api/assets/v2/user-assets/"
     url, target, complete = start(csrf_client, path, entity_type="USER_AVATAR")
     assert csrf_client.patch(complete).status_code == 403
@@ -68,17 +85,7 @@ def test_personal(actor, csrf_client, signed, verifier, settings):
     response = csrf_client.get(url + "?" + signed_url.query)
     assert response.status_code == 200 and b"".join(response.streaming_content) == b"png"
     assert response.headers["Cache-Control"] == "private, no-store"
-    token = signed(
-        email="outside@corp.example", custom={"identity": {"tid": str(actor.tenant_id), "oid": str(uuid4())}}
-    )
-    principal = verifier.verify(token)
-    other = IdentityService.resolve(principal)
-    outsider = Client(enforce_csrf_checks=True, HTTP_CF_ACCESS_JWT_ASSERTION=token, HTTP_USER_AGENT="test")
-    outsider.force_login(other.user)
-    session = outsider.session
-    bind_session(session, other, principal)
-    session.save()
-    assert outsider.get("/api/users/me/").status_code == 200
+    _, outsider = second_actor
     assert outsider.get(url + "?" + signed_url.query).status_code in (403, 404)
     assert outsider.get(signed_url.path).status_code in (403, 404)
     settings.FILE_SIZE_LIMIT = 2
@@ -88,8 +95,9 @@ def test_personal(actor, csrf_client, signed, verifier, settings):
     )
 
 
-def test_project(actor, workspace, project_scope, accounts, csrf_client):
+def test_secret_project(actor, workspace, project_scope, accounts, csrf_client):
     project = project_scope.project_id
+    assert Project.objects.filter(pk=project).update(network=ProjectNetwork.SECRET.value) == 1
     WorkspaceMember.objects.create(workspace=workspace, member=actor.user, role=15)
     path = f"/api/assets/v2/workspaces/{workspace.slug}/projects/{project}/"
     page = Page.objects.create(workspace=workspace, owned_by=actor.user)
@@ -162,3 +170,47 @@ def test_off(csrf_client, accounts):
     response = csrf_client.get(asset.asset_url)
     assert response.status_code == 302 and urlsplit(response.url).query
     assert csrf_client.post(f"/api/company-sso/v1/assets/{uuid4()}/").status_code == 404
+
+
+def test_issue_draft_only_visible_to_creator(actor, second_actor, workspace, project_scope, csrf_client):
+    other, client = second_actor
+    project = project_scope.project_id
+    for member in (actor, other):
+        WorkspaceMember.objects.create(workspace=workspace, member=member.user, role=15)
+        ProjectMember.objects.create(workspace=workspace, member=member.user, project_id=project, role=15)
+    issue = Issue.objects.create(workspace=workspace, project_id=project, name="Private draft", is_draft=True)
+    Issue.objects.filter(pk=issue.pk).update(created_by=actor.user)
+    path = f"/api/assets/v2/workspaces/{workspace.slug}/projects/{project}/issues/{issue.pk}/attachments/"
+    url, target, complete = start(csrf_client, path)
+    assert upload(csrf_client, target).status_code == 204
+    assert csrf_client.patch(complete).status_code == 204
+    assert csrf_client.get(path).status_code == 200
+    assert csrf_client.get(url).status_code == 200
+    for endpoint in (url, path):
+        assert client.get(endpoint).status_code in (403, 404)
+    Issue.objects.filter(pk=issue.pk).update(is_draft=False)
+    assert client.get(url).status_code == 200
+    assert client.get(path).status_code == 200
+
+
+def test_required_error_shape(actor, csrf_client, workspace):
+    WorkspaceMember.objects.create(workspace=workspace, member=actor.user, role=15)
+    response = csrf_client.post(
+        f"/api/assets/v2/workspaces/{workspace.slug}/", {"entity_type": "invalid"}, content_type="application/json"
+    )
+    assert response.status_code == 400
+    assert response.json() == {"code": "INVALID_REQUEST", "request_id": str(UUID(response.json()["request_id"]))}
+    assert response.headers["Cache-Control"] == "private, no-store"
+
+
+def test_off_error_shape(csrf_client, accounts, scope):
+    csrf_client.force_login(accounts[0].user)
+    csrf = csrf_client.get("/auth/get-csrf-token/").json()["csrf_token"]
+    response = csrf_client.post(
+        f"/api/assets/v2/workspaces/{scope.slug}/",
+        {"entity_type": "invalid"},
+        content_type="application/json",
+        HTTP_X_CSRFTOKEN=csrf,
+    )
+    assert response.status_code == 400
+    assert response.json() == {"error": "Invalid entity type.", "status": False}

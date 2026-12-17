@@ -8,6 +8,7 @@ from django.conf import settings
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.utils.deprecation import MiddlewareMixin
+from rest_framework.response import Response
 
 from .access import AccessVerifier
 from .admin import require_admin
@@ -37,6 +38,22 @@ def failure(error, request=None):
 class SessionGuard(MiddlewareMixin):
     def process_response(self, request, response):
         if required():
+            # Cover CE asset validation, permission decorators and parser errors.
+            # Guard errors already use JsonResponse and retain their original code.
+            match = request.resolver_match
+            if (
+                isinstance(response, Response)
+                and response.status_code >= 400
+                and match
+                and match.route.startswith(("api/assets/v2/", "api/workspaces/file-assets/", "api/users/file-assets/"))
+            ):
+                codes = {401: "NO_SESSION", 403: "ACCESS_DENIED", 404: "NOT_FOUND", 429: "RATE_LIMITED"}
+                status = response.status_code
+                code = codes.get(status, "INVALID_REQUEST" if status < 500 else "IDENTITY_UNAVAILABLE")
+                retry = response.get("Retry-After")
+                response = failure(SSOError(code, status), request)
+                if retry:
+                    response["Retry-After"] = retry
             response["Cache-Control"] = "private, no-store"
         return response
 

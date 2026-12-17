@@ -40,6 +40,11 @@ def check(condition):
         raise SSOError("ACCESS_DENIED", 403)
 
 
+def _accessible_issues(actor):
+    # A draft may already have attachments before it is published.
+    return Issue.objects.using("default").filter(Q(is_draft=False) | Q(created_by_id=actor.user_id))
+
+
 def _authorize(actor, asset, write):
     uid = actor.user_id
     owner = asset.created_by_id == uid
@@ -73,7 +78,7 @@ def _authorize(actor, asset, write):
             comment = IssueComment.objects.using("default").filter(pk=asset.comment_id, workspace_id=workspace).first()
             check(comment and (not write or comment.actor_id == uid))
             issue_id = comment.issue_id
-        issue = Issue.objects.using("default").filter(pk=issue_id, workspace_id=workspace).first()
+        issue = _accessible_issues(actor).filter(pk=issue_id, workspace_id=workspace).first()
         check(issue and project in (None, issue.project_id))
         check(not asset.comment_id or comment.project_id == issue.project_id)
         project = issue.project_id
@@ -221,7 +226,7 @@ def asset_endpoint(handler):
                     return handler(view, request, *args, **kwargs)
             if "issue_id" in kwargs and "pk" not in kwargs:
                 check(
-                    Issue.objects.using("default")
+                    _accessible_issues(actor)
                     .filter(pk=kwargs["issue_id"], project_id=kwargs["project_id"], workspace__slug=kwargs["slug"])
                     .exists()
                 )
