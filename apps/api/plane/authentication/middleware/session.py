@@ -84,7 +84,8 @@ class SessionMiddleware(MiddlewareMixin):
                 # Save the session data and refresh the client cookie.
                 if response.status_code < 500:
                     try:
-                        request.session.save()
+                        if not getattr(request, "sso_session_saved", False):
+                            request.session.save()
                     except UpdateError:
                         raise SessionInterrupted(
                             "The request's session was deleted before the "
@@ -98,7 +99,7 @@ class SessionMiddleware(MiddlewareMixin):
                         expires=expires,
                         domain=settings.SESSION_COOKIE_DOMAIN,
                         path=settings.SESSION_COOKIE_PATH,
-                        secure=settings.SESSION_COOKIE_SECURE or None,
+                        secure=settings.SSO_CONFIG.mode == "required" or settings.SESSION_COOKIE_SECURE or None,
                         httponly=settings.SESSION_COOKIE_HTTPONLY or None,
                         samesite=settings.SESSION_COOKIE_SAMESITE,
                     )

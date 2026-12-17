@@ -1405,3 +1405,16 @@ register(
     get=None,
     post=None,
 )
+
+register(RouteKind.SELF, "auth/sign-out/", "plane.authentication.views.app.signout.SignOutAuthEndpoint", post=None)
+_PREFIX = "api/company-sso/v1/"
+register(RouteKind.SELF, _PREFIX + "session/", "plane.company_sso.views.SessionView", get=None)
+register(RouteKind.BOOTSTRAP, _PREFIX + "session/", "plane.company_sso.views.SessionView", post=None)
+register(RouteKind.SELF, _PREFIX + "invitations/", "plane.company_sso.views.MineView", get=None)
+register(RouteKind.SELF, _PREFIX + "invitations/<uuid:id>/accept/", "plane.company_sso.views.AcceptView", post=None)
+for suffix in ("", "projects/<uuid:project_id>/"):
+    collection = _PREFIX + "workspaces/<str:slug>/" + suffix + "invitations/"
+    register(RouteKind.MEMBER, collection, "plane.company_sso.views.ManageView", get=None, post=None)
+    register(RouteKind.MEMBER, collection + "<uuid:id>/", "plane.company_sso.views.DetailView", delete=None)
+    if not suffix:
+        register(RouteKind.MEMBER, collection + "<uuid:id>/", "plane.company_sso.views.DetailView", patch=None)

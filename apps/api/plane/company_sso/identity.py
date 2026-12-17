@@ -87,7 +87,16 @@ def _resolve(principal: VerifiedPrincipal, *, create: bool) -> Identity | None:
             is_onboarded=True,
             onboarding_step={**get_default_onboarding(), "profile_complete": True},
         )
-        return identities.create(tenant_id=principal.tenant_id, object_id=principal.object_id, user=user)
+        identity = identities.create(tenant_id=principal.tenant_id, object_id=principal.object_id, user=user)
+        audit_event(
+            action="create",
+            reason="first_login",
+            result="success",
+            request_id=uuid4(),
+            identity_id=identity.pk,
+            user_id=user.pk,
+        )
+        return identity
 
 
 class IdentityService:

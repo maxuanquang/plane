@@ -5,12 +5,13 @@
 from uuid import uuid4
 
 from django.conf import settings
-from django.http import HttpRequest, JsonResponse
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.middleware.csrf import CsrfViewMiddleware
 from django.utils.deprecation import MiddlewareMixin
 
 from .access import AccessVerifier
 from .admin import require_admin
+from .audit import audit_event
 from .errors import SSOError
 from .lifecycle import require_member, required
 from .models import Identity
@@ -19,8 +20,18 @@ from .scopes import Scope
 from .sessions import linked_identity, require_session
 
 
-def failure(error):
-    return JsonResponse({"code": error.code, "request_id": str(uuid4())}, status=error.status)
+def failure(error, request=None):
+    request_id = request.sso_request_id if request else uuid4()
+    actor = getattr(request, "sso_identity", None)
+    audit_event(
+        action="access",
+        reason=error.code,
+        result="denied",
+        request_id=request_id,
+        identity_id=actor.pk if actor else None,
+        user_id=actor.user_id if actor else None,
+    )
+    return JsonResponse({"code": error.code, "request_id": str(request_id)}, status=error.status)
 
 
 class SessionGuard(MiddlewareMixin):
@@ -31,11 +42,14 @@ class SessionGuard(MiddlewareMixin):
 
     def process_view(self, request, view_func, view_args, view_kwargs):
         if not required():
+            if request.resolver_match.namespace == "company_sso":
+                return HttpResponse(status=404)
             return None
+        request.sso_request_id = uuid4()
         try:
             request.sso_identity = self.require(request, route_kind(request.resolver_match, request.method))
         except SSOError as error:
-            return failure(error)
+            return failure(error, request)
         return None
 
     def require(self, request: HttpRequest, kind: RouteKind) -> Identity | None:
