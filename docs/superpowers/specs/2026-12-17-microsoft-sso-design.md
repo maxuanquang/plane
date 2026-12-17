@@ -4,13 +4,15 @@
 
 > Nhân viên đăng nhập bằng Microsoft của công ty để tạo tài khoản Plane. Chỉ sau khi quản trị viên workspace mời và nhân viên chấp nhận, người đó mới có quyền vào workspace được mời.
 
+[Sơ đồ hệ thống](#4-thiết-kế-hệ-thống-và-ranh-giới-tin-cậy) · [Thiết kế chi tiết (LLD)](./2026-12-17-microsoft-sso-lld.md) · [Đối chiếu Hangar và Altitude](./2026-12-17-microsoft-sso-forks.md)
+
 ## 1. Điều cần duyệt
 
 **Đã chốt với người dùng.** Giữ bản Community tùy chỉnh và dùng Microsoft Entra ID qua Cloudflare Access. Mọi nhân viên có tài khoản Microsoft của công ty và địa chỉ thuộc đúng miền công ty đều có thể đăng nhập. Lần đầu chỉ tạo tài khoản người dùng trên Plane. Không tự thêm vào bất kỳ workspace hay dự án nào. Giữ nguyên dữ liệu và quyền hiện có, kể cả cây và loại công việc. Giữ riêng quyền quản trị máy chủ.
 
 **Các quy tắc đề xuất cho bản đầu**
 
-- Quản trị viên mời sau khi nhân viên đăng nhập lần đầu. Cách này gắn lời mời với đúng tài khoản, kể cả khi công ty cấp lại email cũ. Đổi lại, chưa thể mời trước ngày nhân viên vào hệ thống.
+- Quản trị viên mời sau khi nhân viên đăng nhập lần đầu. Mỗi lời mời dùng một lần và hết hạn sau **7 ngày**. Cách này gắn lời mời với đúng tài khoản, kể cả khi công ty cấp lại email cũ. Đổi lại, chưa thể mời trước ngày nhân viên vào hệ thống.
 - Chỉ quản trị viên của từng workspace được quản lý lời mời vào workspace đó. Quản trị viên dự án chỉ mời vào dự án những người đã thuộc workspace. Nhân viên không tự tạo workspace. Quản trị viên hệ thống vẫn tạo được workspace qua trang quản trị riêng.
 - Phiên ứng dụng tối đa 24 giờ. Đăng xuất Plane kết thúc phiên Plane trên trình duyệt này. Khi nhân viên nghỉ việc, người quản trị cần khóa quyền ở Plane và thu hồi phiên đang hoạt động bên cạnh việc khóa Microsoft.
 - Dùng nhóm nhân viên của Microsoft cùng điều kiện email để loại tài khoản khách và tài khoản dịch vụ. Đề xuất tắt kênh chia sẻ Spaces công khai trên tên miền SSO. Giữ nguyên thiết lập Public hoặc Secret bên trong từng workspace.
@@ -28,6 +30,8 @@
 | C. Dùng SSO của Plane Business | Có OIDC/SAML chính thức. Cần bản quyền và đánh giá lại việc chuyển các tùy chỉnh.                                                                                   | Chưa chọn.                  |
 
 Phạm vi bản đầu là trình duyệt web trên một máy chủ Plane, một tổ chức Microsoft và một miền email. Không triển khai đồng bộ danh bạ theo lịch, SCIM, phân quyền theo phòng ban, đăng nhập ứng dụng di động, cổng cho khách ngoài công ty hoặc thay đổi độ công khai của dự án. Không mở quyền SSH, không đổi DNS hay tuyến Tunnel.
+
+**Kết quả tham khảo.** Hangar tách liên kết tài khoản khỏi email và kiểm tra trạng thái lời mời khi ghi quyền. Altitude tách module riêng để giảm số điểm sửa khi cập nhật Plane. Thiết kế áp dụng hai nguyên tắc đó và giữ bước xác thực Microsoft tại Cloudflare. [Bảng đối chiếu có liên kết tới mã nguồn](./2026-12-17-microsoft-sso-forks.md) giải thích các khác biệt.
 
 ## 3. Nhân viên và quản trị viên sẽ làm gì?
 
@@ -47,19 +51,39 @@ Hãy liên hệ quản trị viên để được mời.
 [Kiểm tra lời mời]    [Đăng xuất Plane]
 ```
 
-Không liệt kê tên, số lượng, thành viên hay dự án của workspace chưa được mời. Với lời mời hợp lệ, chỉ hiện thông tin cần để quyết định tham gia. Sau khi tham gia, quyền xem dự án theo quy tắc hiện hành của Plane. Thành viên có thể thấy dự án Public trong workspace. Dự án riêng vẫn cần quyền riêng. Quản trị viên cần kiểm tra dự án Public trước khi mời.
+Không liệt kê tên, số lượng, thành viên hay dự án của workspace chưa được mời. Với lời mời hợp lệ, chỉ hiện thông tin cần để quyết định tham gia. Sau khi tham gia, quyền xem dự án theo quy tắc hiện hành của Plane. Thành viên có thể thấy dự án Public trong workspace. Quyền dự án riêng do Plane kiểm tra theo vai trò hiện có. Quản trị viên cần kiểm tra dự án Public trước khi mời.
 
 ## 4. Thiết kế hệ thống và ranh giới tin cậy
 
-```text
-Trình duyệt ⇄ Cloudflare Access ⇄ Microsoft Entra ID của công ty
-                     │
-                     │ Tunnel hiện có + xác nhận danh tính đã ký
-                     ▼
-             Proxy của Plane
-                ├─ Web → API Django → PostgreSQL (tài khoản, phiên, lời mời)
-                └─ Live → API Django (xác thực phiên và kiểm tra quyền từng trang)
+```mermaid
+flowchart TB
+    U["Trình duyệt nhân viên"] --> CF["Cloudflare Access · ứng dụng Plane"]
+    CF <-->|Đăng nhập và kiểm tra nhóm| E["Microsoft Entra ID"]
+    CF -->|Tunnel hiện có| P["Proxy Plane"]
+    P --> W["Giao diện web"]
+    P -->|Cookie và JWT ứng dụng| A["API Django · xác thực và phân quyền"]
+    P --> L["Live · cộng tác và PDF"]
+    L -->|Kiểm tra phiên và quyền trang| A
+    P -->|Kiểm tra quyền tải| A
+    P -->|Chỉ sau khi được phép| F["Kho tệp riêng"]
+    A --> D[("PostgreSQL · danh tính, phiên, lời mời, quyền")]
+    A --> K["Khóa công khai của Access"]
+    A -->|Sau khi ghi lời mời| Q["Hàng đợi thông báo hiện có"]
+    Q --> M["Thư điện tử nếu được cấu hình"]
+    O["Quản trị nội bộ qua SSH riêng"] --> C["Lệnh đối chiếu và thu hồi"]
+    C --> D
 ```
+
+**Ba quyết định độc lập.** Microsoft xác nhận danh tính. Cloudflare quyết định người nào được tới ứng dụng. Plane quyết định có cấp phiên và cho phép người đó xem hay sửa tài nguyên nào. Công ty có thể cấp tài khoản cho toàn bộ nhân viên mà không công khai workspace.
+
+| Thành phần           | Chịu trách nhiệm                                               | Nếu gặp lỗi                                                                                        |
+| -------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Entra và Access      | Đăng nhập, nhóm nhân viên, miền email và ứng dụng đích         | Không nhận danh tính thay thế. Phiên đã cấp chịu giới hạn ở mục 7.                                 |
+| Proxy, web và Live   | Phân tuyến, bảo vệ tệp, hiển thị trạng thái và duy trì kết nối | Không cấp quyền từ dữ liệu trình duyệt. Không trả tệp riêng hay duy trì kết nối sau khi mất quyền. |
+| Django và PostgreSQL | Xác minh, liên kết, phiên, mời, vai trò, ghi vết               | Không cấp thêm quyền khi khóa hoặc dữ liệu chưa kiểm tra được.                                     |
+| Hàng đợi và SMTP     | Chỉ thông báo khi có lời mời đã ghi                            | Vẫn nhận được lời mời trong Plane. Lỗi gửi thư không làm thay đổi quyền.                           |
+
+Dùng lại các dịch vụ hiện có cho quy mô khoảng 30 nhân viên. Không thêm máy chủ SSO riêng. PostgreSQL là nguồn quyết định về quyền trong Plane. Không dựa vào cache hay thư đã gửi để xác nhận quyền. Cổng SSH giữ ứng dụng và chính sách riêng. Xem [LLD](./2026-12-17-microsoft-sso-lld.md) để đối chiếu từng thành phần với mã nguồn.
 
 ### 4.1. Kiểm soát ở Cloudflare và Microsoft
 
@@ -111,6 +135,8 @@ Khi bật chế độ SSO bắt buộc, áp dụng cùng quy tắc cho giao di�
 
 ## 6. Thiết kế dữ liệu và bảo toàn tài khoản
 
+Mô hình dưới đây tóm tắt dữ liệu chính. [LLD, mục 4–6](./2026-12-17-microsoft-sso-lld.md#5-dữ-liệu-bổ-sung-và-vòng-đời-lời-mời) quy định thêm phiên bản thu hồi phiên, trạng thái và thời hạn lời mời, chỉ mục, giao dịch và cách xử lý khi có nhiều thao tác đồng thời.
+
 Dùng lại `users`, hồ sơ `Profile`, `sessions`, `workspace_members`, `workspace_member_invites` và bảng thành viên dự án hiện có. Thêm liên kết danh tính riêng vì `Account` hiện mô hình hóa OAuth kèm token. Không cần lưu thông tin đăng nhập Microsoft.
 
 | Thay đổi đề xuất                                                                       | Kiểu và ràng buộc                                                           | Mục đích                                                                                                     |
@@ -120,7 +146,7 @@ Dùng lại `users`, hồ sơ `Profile`, `sessions`, `workspace_members`, `works
 | `user_id`                                                                              | FK duy nhất tới `users.id`, bảo vệ khi xóa                                  | Mỗi tài khoản Plane gắn tối đa một danh tính trong bản đầu                                                   |
 | `created_at`, `last_login_at`, `disabled_at`                                           | Thời điểm UTC, hai trường cuối cho phép trống                               | Theo dõi liên kết và khóa truy cập, không xóa lịch sử                                                        |
 | `workspace_member_invites.invitee_user_id` và `project_member_invites.invitee_user_id` | FK có chỉ mục tới `users.id`, cho phép trống với dữ liệu cũ, bảo vệ khi xóa | Lời mời SSO mới phải gắn ID người nhận. Giữ ràng buộc hiện có theo workspace và email cho lời mời workspace. |
-| Dữ liệu phiên Django                                                                   | ID liên kết SSO và hạn tuyệt đối trong phiên máy chủ                        | Đối chiếu mỗi yêu cầu và thu hồi qua `sessions.user_id`. Không chứa JWT.                                     |
+| Dữ liệu phiên Django                                                                   | ID liên kết SSO, phiên bản thu hồi và hạn tuyệt đối trong phiên máy chủ     | Đối chiếu mỗi yêu cầu và thu hồi qua `sessions.user_id`. Không chứa JWT.                                     |
 
 **Lần đầu của nhân viên.** Trong một giao dịch, tìm theo cặp định danh. Nếu chưa có liên kết và email chưa được dùng, tạo User với mật khẩu không dùng được, Profile, tùy chọn mặc định và liên kết. Email doanh nghiệp chỉ đánh dấu đã xác minh khi thỏa điều kiện nguồn ở mục 4. Không có quyền staff, bot, admin, thành viên hoặc dự án. Đánh dấu hoàn thành bước khởi tạo web cho tài khoản mới, để trống workspace gần nhất. Khi hai tab đăng nhập đồng thời, dựa vào ràng buộc duy nhất và đọc lại sau xung đột. Chỉ tiếp tục nếu cùng danh tính. Lỗi giữa chừng phải hoàn tác. Cấp phiên sau khi giao dịch thành công.
 
@@ -130,7 +156,7 @@ Dùng lại `users`, hồ sơ `Profile`, `sessions`, `workspace_members`, `works
 
 **Lời mời workspace.** Dữ liệu cũ thiếu ID người nhận không tự phát sinh quyền, quản trị viên phải thu hồi và mời lại. Lúc chấp nhận, tạo hoặc kích hoạt đúng một bản ghi thành viên và xử lý lời mời trong cùng giao dịch. Xóa bộ nhớ đệm liên quan sau commit. Hai tab cùng nhận không tạo bản ghi thứ hai. Plane dùng `is_active=False` cho cả người tự rời và người bị gỡ. Khi mất quyền, vô hiệu hóa các lời mời workspace và dự án còn tồn của người đó trong workspace. Chỉ lời mời mới do Admin cấp sau thời điểm mất quyền, được người nhận xác nhận, mới kích hoạt lại bản ghi thành viên với vai trò mới. Áp dụng cùng quy tắc cho bản ghi cũ không rõ lý do mất quyền, không tự kích hoạt khi chuyển đổi dữ liệu. Nếu tài khoản hoặc liên kết SSO bị khóa thì không cho mời hoặc nhận. Không khôi phục quyền dự án cũ chỉ vì được mời lại.
 
-**Lời mời dự án.** Giữ quyền quản lý của Admin dự án. Khi gửi, xem hoặc nhận, yêu cầu người nhận có tư cách thành viên đang hoạt động trong đúng workspace. Khi nhận, kiểm tra lại quyền quản trị dự án của người mời, ID, email và vai trò như với lời mời workspace. Lời mời dự án cũ thiếu ID cũng phải mời lại. Chỉ thay đổi quyền thành viên dự án. Không thay đổi quy tắc tự tham gia dự án Public của người đã có quyền trong workspace.
+**Lời mời dự án.** Giữ quyền quản lý của Admin dự án. Khi gửi, xem hoặc nhận, yêu cầu người nhận có tư cách thành viên đang hoạt động trong đúng workspace. Khi nhận, kiểm tra lại quyền quản trị dự án của người mời, ID, email và vai trò như với lời mời workspace. Lời mời dự án cũ thiếu ID cũng phải mời lại. Chỉ thay đổi quyền thành viên dự án. Giữ quy tắc tự tham gia dự án Public và quyền quản trị viên dự án thêm trực tiếp người đã thuộc workspace. Nếu đã cấp quyền qua hai cách này, đóng lời mời dự án còn chờ. Không gửi được thư thì người nhận vẫn có thể xác nhận lời mời dự án trong Plane.
 
 ## 7. Phiên, thu hồi quyền và khôi phục
 
@@ -140,7 +166,7 @@ Dùng lại `users`, hồ sơ `Profile`, `sessions`, `workspace_members`, `works
 - Ghi sự kiện tạo, liên kết, từ chối, đăng nhập, đăng xuất, mời, nhận lời mời, khóa và mở lại. Ghi thời gian UTC, ID nội bộ khi biết, người thao tác, kết quả, mã lý do và mã tra cứu. Dùng kênh nhật ký hạn chế quyền và thời hạn lưu hiện hành. Không ghi mật khẩu, cookie, JWT, liên kết mời, nội dung công việc hay email đầy đủ.
 - Cấu hình có hai trạng thái rõ ràng, tắt mặc định và bắt buộc SSO. Khi bật mà thiếu cấu hình thì từ chối truy cập và báo lỗi vận hành. Không âm thầm trở về đăng nhập cũ. Migration chỉ bổ sung, không sửa hàng loạt người dùng. Dùng quy trình migration và tệp khóa của kho mã.
 - Trước khi mở rộng quyền, thử trong môi trường cô lập với tài khoản quản trị và nhân viên, kiểm tra đường cứu hộ quản trị nội bộ qua SSH hiện có, đối chiếu danh tính, danh sách ứng dụng và nhóm nhân viên. Chỉ mở chính sách nhân viên sau khi cơ chế bắt buộc đã có hiệu lực và kiểm tra phiên cũ. Kích hoạt và mọi thay đổi quyền mạng cần được duyệt riêng.
-- Nếu có sự cố, giới hạn lại **riêng Plane** cho quản trị viên trước, thu hồi phiên Access của ứng dụng và các phiên Plane bị ảnh hưởng, đóng Live, xác nhận nhân viên không còn truy cập rồi mới tắt SSO hoặc quay lại bản cũ. Giữ bảng liên kết, thành viên, công việc và lịch sử. Kiểm tra đăng nhập quản trị, SSH, cây và loại công việc. Không tự động phục hồi toàn bộ cơ sở dữ liệu.
+- Nếu có sự cố, giới hạn lại **riêng Plane** cho quản trị viên trước, thu hồi phiên Access của ứng dụng và các phiên Plane bị ảnh hưởng, đóng Live, thu hồi lời mời SSO còn chờ, dừng tác vụ gửi liên quan, xác nhận nhân viên không còn truy cập rồi mới tắt SSO hoặc quay lại bản cũ. Giữ bảng liên kết, thành viên, công việc và lịch sử. Kiểm tra đăng nhập quản trị, SSH, cây và loại công việc. Không tự động phục hồi toàn bộ cơ sở dữ liệu.
 
 ## 8. Tiêu chí nghiệm thu
 
@@ -158,7 +184,7 @@ Dùng lại `users`, hồ sơ `Profile`, `sessions`, `workspace_members`, `works
 | 10  | Người đã rời hoặc bị gỡ đăng nhập lại, thử lời mời cũ rồi nhận lời mời mới từ Admin                                                            | Chỉ lời mời mới có hiệu lực. Không khôi phục dự án cũ. Admin dự án không thể cấp quyền workspace.                                                                 |
 | 11  | Mở thử rồi quay lại cấu hình trước                                                                                                             | Quyền SSH không đổi. Tài khoản, thành viên, cây công việc, loại công việc và dữ liệu cũ được bảo toàn. Không có bí mật trong log.                                 |
 
-**Người triển khai tự quyết** thư viện tương thích, cách chia module, cách trình bày theo bộ giao diện sẵn có, tên biến cấu hình, cách khóa giao dịch và cơ chế đóng kết nối Live, miễn đáp ứng các ràng buộc trên. Các thông báo mới cần có bản dịch theo quy ước kho mã.
+**Người triển khai tự quyết** thư viện tương thích, cách trình bày theo bộ giao diện sẵn có và tên cụ thể trong mã, miễn giữ hợp đồng và các ràng buộc của LLD. Các thông báo mới cần có bản dịch theo quy ước kho mã.
 
 **Trạng thái xác minh.** Đã đối chiếu mã nguồn và cấu trúc quyền hiện tại. Chưa kiểm chứng các trường trong JWT thật, nhóm Entra, việc gửi thư hay thời gian thu hồi trên môi trường chạy. Đây là điều kiện cần kiểm tra khi được duyệt thử nghiệm. Bản đặc tả không cấp phép triển khai.
 
