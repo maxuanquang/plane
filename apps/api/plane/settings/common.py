@@ -106,6 +106,7 @@ INSTALLED_APPS = [
     "plane.space",
     "plane.bgtasks",
     "plane.db",
+    "plane.company_sso.apps.CompanySSOConfig",
     "plane.utils",
     "plane.web",
     "plane.middleware",
