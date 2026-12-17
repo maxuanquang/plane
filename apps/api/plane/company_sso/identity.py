@@ -18,6 +18,7 @@ from .access import VerifiedPrincipal
 from .errors import SSOError
 from .locks import LockKeys, lock_rows
 from .models import Identity
+from .revocation import SessionRevoker
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,11 @@ def _email_exists(email: str) -> bool:
     )
 
 
+class _VerifiedEmailChanged(Exception):
+    def __init__(self, identity_id: UUID):
+        self.identity_id = identity_id
+
+
 def _resolve(principal: VerifiedPrincipal, *, create: bool) -> Identity | None:
     with transaction.atomic(using=DEFAULT_DB_ALIAS):
         identities = Identity.objects.using(DEFAULT_DB_ALIAS)
@@ -57,7 +63,7 @@ def _resolve(principal: VerifiedPrincipal, *, create: bool) -> Identity | None:
             ):
                 raise SSOError("ACCESS_DENIED", 403)
             if (user.email or "").strip().lower() != principal.email:
-                raise SSOError("LINK_REQUIRED", 409)
+                raise _VerifiedEmailChanged(identity.pk)
             return identity
 
         if _email_exists(principal.email):
@@ -89,18 +95,22 @@ class IdentityService:
     @staticmethod
     def resolve(principal: VerifiedPrincipal) -> Identity:
         try:
-            identity = _resolve(principal, create=True)
-        except IntegrityError as error:
-            if not _unique_violation(error):
-                raise
-            identity = _resolve(principal, create=False)
-            if identity is None:
-                raise
-        else:
-            if identity is None:
+            try:
+                identity = _resolve(principal, create=True)
+            except IntegrityError as error:
+                if not _unique_violation(error):
+                    raise
                 identity = _resolve(principal, create=False)
                 if identity is None:
-                    raise SSOError("ACCESS_DENIED", 403)
+                    raise
+            else:
+                if identity is None:
+                    identity = _resolve(principal, create=False)
+                    if identity is None:
+                        raise SSOError("ACCESS_DENIED", 403)
+        except _VerifiedEmailChanged as error:
+            SessionRevoker.disable_for_email_change(error.identity_id, principal)
+            raise SSOError("LINK_REQUIRED", 409) from None
 
         if principal.display_name:
             first_name, _, last_name = principal.display_name.partition(" ")
