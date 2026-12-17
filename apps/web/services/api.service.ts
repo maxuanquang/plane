@@ -5,11 +5,10 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { isCompanySSO, loginPath } from "@/lib/company-sso/session";
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import { create } from "axios";
 import { normalizeAPIRequestURL } from "@plane/services";
-
-import { companySession, sessionAdapter } from "./company-sso.service";
 
 export abstract class APIService {
   protected baseURL: string;
@@ -28,7 +27,6 @@ export abstract class APIService {
   private setupInterceptors() {
     this.axiosInstance.interceptors.request.use((config) => {
       try {
-        if (companySession) config.adapter = sessionAdapter;
         if (config.url) {
           config.url = normalizeAPIRequestURL(config.url, this.baseURL);
         }
@@ -43,20 +41,9 @@ export abstract class APIService {
     this.axiosInstance.interceptors.response.use(
       (response) => response,
       (error) => {
-        if (!companySession && error.response && error.response.status === 401) {
-          const currentPath = window.location.pathname;
-          // The entry page ("/") runs its own current-user request on mount;
-          // when the session is expired that request 401s too, and redirecting
-          // "/" to "/?next_path=/" reloads the page in an endless loop instead of
-          // letting the sign-in screen render. Only bounce away from private
-          // routes.
-          // The query string goes along too: an invite link keeps its
-          // invitation id and token there, and they have to survive sign-in.
-          if (currentPath !== "/") {
-            window.location.replace(
-              `/${currentPath ? `?next_path=${encodeURIComponent(currentPath + window.location.search)}` : ``}`
-            );
-          }
+        if (error.response && error.response.status === 401) {
+          const target = loginPath(isCompanySSO(), window.location.pathname, window.location.search);
+          if (target) window.location.replace(target);
         }
         return Promise.reject(error);
       }

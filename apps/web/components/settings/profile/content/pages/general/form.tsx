@@ -28,8 +28,6 @@ import { SettingsBoxedControlItem } from "@/components/settings/boxed-control-it
 import { handleCoverImageChange } from "@/helpers/cover-image.helper";
 // hooks
 import { useInstance } from "@/hooks/store/use-instance";
-import { displayNamePatch } from "@/lib/company-sso/profile";
-import { companySession } from "@/services/company-sso.service";
 import { useUser, useUserProfile } from "@/hooks/store/user";
 // utils
 import { validatePersonName, validateOptionalPersonName, validateDisplayName } from "@plane/utils";
@@ -54,70 +52,6 @@ type Props = {
 };
 
 export const GeneralProfileSettingsForm = observer(function GeneralProfileSettingsForm(props: Props) {
-  if (companySession) return <CompanyDisplayName user={props.user} />;
-  return <ProfileForm {...props} />;
-});
-
-const CompanyDisplayName = observer(function CompanyDisplayName({ user }: Pick<Props, "user">) {
-  const { t } = useTranslation();
-  const { updateCurrentUser } = useUser();
-  const {
-    control,
-    handleSubmit,
-    formState: { isSubmitting },
-  } = useForm<{ display_name: string }>({
-    defaultValues: { display_name: user.display_name || "" },
-  });
-  const save = handleSubmit(async (values) => {
-    try {
-      await updateCurrentUser(displayNamePatch(values));
-      setToast({
-        type: "success",
-        title: t("toast.success"),
-        message: t("entity.update.success", { entity: t("display_name") }),
-      });
-    } catch {
-      setToast({
-        type: "error",
-        title: t("toast.error"),
-        message: t("entity.update.failed", { entity: t("display_name") }),
-      });
-    }
-  });
-  return (
-    <form onSubmit={save} className="flex max-w-md flex-col items-start gap-6">
-      <p className="text-secondary">{user.email}</p>
-      <Controller
-        control={control}
-        name="display_name"
-        rules={{ required: true, validate: (value) => value.trim() !== "" && validateDisplayName(value) }}
-        render={({ field, fieldState }) => (
-          <InputField
-            {...field}
-            id="display_name"
-            type="text"
-            size="lg"
-            orientation="vertical"
-            label={t("display_name")}
-            required
-            maxLength={50}
-            error={fieldState.error?.message}
-          />
-        )}
-      />
-      <Button
-        type="submit"
-        variant="primary"
-        size="md"
-        stretch="auto"
-        label={isSubmitting ? t("saving") : t("save_changes")}
-        loading={isSubmitting}
-      />
-    </form>
-  );
-});
-
-const ProfileForm = observer(function ProfileForm(props: Props) {
   const { user, profile } = props;
   // states
   const [isLoading, setIsLoading] = useState(false);

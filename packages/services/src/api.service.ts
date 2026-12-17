@@ -8,12 +8,6 @@ import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import { create } from "axios";
 import { normalizeAPIRequestURL } from "./helpers/url";
 
-// The web app also consumes shared services. Other apps retain their normal adapter.
-let sessionAdapter: import("axios").AxiosAdapter | undefined;
-export function setSessionAdapter(adapter: import("axios").AxiosAdapter) {
-  sessionAdapter = adapter;
-}
-
 /**
  * Abstract base class for making HTTP requests using axios
  * @abstract
@@ -35,7 +29,6 @@ export abstract class APIService {
 
     this.axiosInstance.interceptors.request.use((config) => {
       try {
-        if (sessionAdapter) config.adapter = sessionAdapter;
         if (config.url) {
           config.url = normalizeAPIRequestURL(config.url, this.baseURL);
         }

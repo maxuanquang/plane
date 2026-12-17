@@ -15,9 +15,10 @@ from django.utils.http import http_date
 from plane.authentication.utils.login import ADMIN_SESSION_KEY
 
 
-def cookie_for(path: str) -> str:
-    admin = path.startswith("/api/instances/") if settings.SSO_CONFIG.mode == "required" else "instances" in path
-    return settings.ADMIN_SESSION_COOKIE_NAME if admin else settings.SESSION_COOKIE_NAME
+def is_admin_request(request):
+    if settings.SSO_MODE == "required":
+        return request.path_info.startswith("/api/instances/")
+    return "instances" in request.path
 
 
 class SessionMiddleware(MiddlewareMixin):
@@ -27,7 +28,7 @@ class SessionMiddleware(MiddlewareMixin):
         self.SessionStore = engine.SessionStore
 
     def process_request(self, request):
-        if cookie_for(request.path) == settings.ADMIN_SESSION_COOKIE_NAME:
+        if is_admin_request(request):
             session_key = request.COOKIES.get(settings.ADMIN_SESSION_COOKIE_NAME)
             session = self.SessionStore(session_key)
             # The cookie name alone proves nothing: an app session's key sent as the admin cookie would
@@ -53,7 +54,7 @@ class SessionMiddleware(MiddlewareMixin):
             return response
         # First check if we need to delete this cookie.
         # The session should be deleted only if the session is entirely empty.
-        is_admin_path = cookie_for(request.path) == settings.ADMIN_SESSION_COOKIE_NAME
+        is_admin_path = is_admin_request(request)
         cookie_name = settings.ADMIN_SESSION_COOKIE_NAME if is_admin_path else settings.SESSION_COOKIE_NAME
 
         if cookie_name in request.COOKIES and empty:
@@ -84,8 +85,7 @@ class SessionMiddleware(MiddlewareMixin):
                 # Save the session data and refresh the client cookie.
                 if response.status_code < 500:
                     try:
-                        if not getattr(request, "sso_session_saved", False):
-                            request.session.save()
+                        request.session.save()
                     except UpdateError:
                         raise SessionInterrupted(
                             "The request's session was deleted before the "
@@ -99,7 +99,7 @@ class SessionMiddleware(MiddlewareMixin):
                         expires=expires,
                         domain=settings.SESSION_COOKIE_DOMAIN,
                         path=settings.SESSION_COOKIE_PATH,
-                        secure=settings.SSO_CONFIG.mode == "required" or settings.SESSION_COOKIE_SECURE or None,
+                        secure=settings.SESSION_COOKIE_SECURE or None,
                         httponly=settings.SESSION_COOKIE_HTTPONLY or None,
                         samesite=settings.SESSION_COOKIE_SAMESITE,
                     )

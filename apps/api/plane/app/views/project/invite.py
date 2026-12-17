@@ -10,6 +10,7 @@ from datetime import datetime
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 # Third Party imports
@@ -19,12 +20,11 @@ from rest_framework.permissions import AllowAny
 
 # Module imports
 from .base import BaseViewSet, BaseAPIView
-from plane.company_sso import lifecycle
 from plane.app.serializers import (
     ProjectMemberInviteSerializer,
     ProjectMemberInvitePublicSerializer,
 )
-from plane.app.permissions import allow_permission, ROLE
+from plane.app.permissions import allow_permission, ROLE, WorkspaceViewerPermission
 from plane.db.models import (
     ProjectMember,
     Workspace,
@@ -69,6 +69,8 @@ class ProjectInvitationsViewset(BaseViewSet):
 
     @allow_permission([ROLE.ADMIN])
     def create(self, request, slug, project_id):
+        if settings.SSO_MODE == "required":
+            return Response(status=405)
         emails = request.data.get("emails", [])
 
         # Check if email is provided
@@ -134,15 +136,29 @@ class UserProjectInvitationsViewset(BaseViewSet):
     serializer_class = ProjectMemberInviteSerializer
     model = ProjectMemberInvite
 
-    def get_queryset(self):
-        return self.filter_queryset(
-            super()
-            .get_queryset()
-            .filter(email=self.request.user.email)
-            .select_related("workspace", "workspace__owner", "project")
-        )
+    def get_permissions(self):
+        if settings.SSO_MODE == "required" and self.action == "list":
+            return [WorkspaceViewerPermission()]
+        return super().get_permissions()
 
-    @lifecycle.membership_write("join")
+    def get_serializer_class(self):
+        if settings.SSO_MODE == "required" and self.action == "list":
+            return ProjectMemberInvitePublicSerializer
+        return super().get_serializer_class()
+
+    def get_queryset(self):
+        invitations = super().get_queryset().filter(email=self.request.user.email)
+        if settings.SSO_MODE == "required":
+            invitations = invitations.filter(
+                workspace__slug=self.kwargs["slug"],
+                workspace__deleted_at=None,
+                project__workspace__slug=self.kwargs["slug"],
+                project__deleted_at=None,
+                accepted=False,
+                responded_at=None,
+            )
+        return self.filter_queryset(invitations.select_related("workspace", "workspace__owner", "project"))
+
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER], level="WORKSPACE")
     def create(self, request, slug):
         project_ids = request.data.get("project_ids", [])
@@ -206,8 +222,28 @@ class UserProjectInvitationsViewset(BaseViewSet):
 class ProjectJoinEndpoint(BaseAPIView):
     permission_classes = [AllowAny]
 
+    def valid_recipient(self, request, invite, lock=False):
+        members = WorkspaceMember.objects.filter(
+            workspace_id=invite.workspace_id, member=request.user, is_active=True, workspace__deleted_at=None
+        )
+        if lock:
+            members = members.select_for_update()
+        return (
+            invite.email == request.user.email
+            and not invite.responded_at
+            and not invite.accepted
+            and invite.role in (5, 15, 20)
+            and Project.objects.filter(pk=invite.project_id, workspace_id=invite.workspace_id).exists()
+            and members.exists()
+        )
+
+    @transaction.atomic
     def post(self, request, slug, project_id, pk):
-        project_invite = ProjectMemberInvite.objects.get(pk=pk, project_id=project_id, workspace__slug=slug)
+        project_invite = ProjectMemberInvite.objects.select_for_update().get(
+            pk=pk, project_id=project_id, workspace__slug=slug
+        )
+        if settings.SSO_MODE == "required" and not self.valid_recipient(request, project_invite, lock=True):
+            return Response(status=403)
 
         token = request.data.get("token", "")
 
@@ -247,19 +283,20 @@ class ProjectJoinEndpoint(BaseAPIView):
                 # validated as the invite recipient above.
                 user = request.user
 
-                # Check if user is a part of workspace
-                workspace_member = WorkspaceMember.objects.filter(workspace__slug=slug, member=user).first()
-                # Add him to workspace
-                if workspace_member is None:
-                    _ = WorkspaceMember.objects.create(
-                        workspace_id=project_invite.workspace_id,
-                        member=user,
-                        role=(15 if project_invite.role >= 15 else project_invite.role),
-                    )
-                else:
-                    # Else make him active
-                    workspace_member.is_active = True
-                    workspace_member.save()
+                if settings.SSO_MODE != "required":
+                    # Check if user is a part of workspace
+                    workspace_member = WorkspaceMember.objects.filter(workspace__slug=slug, member=user).first()
+                    # Add him to workspace
+                    if workspace_member is None:
+                        _ = WorkspaceMember.objects.create(
+                            workspace_id=project_invite.workspace_id,
+                            member=user,
+                            role=(15 if project_invite.role >= 15 else project_invite.role),
+                        )
+                    else:
+                        # Else make him active
+                        workspace_member.is_active = True
+                        workspace_member.save()
 
                 # Check if the user was already a member of the invited project
                 # then activate the user.  The lookup must be scoped to
@@ -303,5 +340,7 @@ class ProjectJoinEndpoint(BaseAPIView):
 
     def get(self, request, slug, project_id, pk):
         project_invitation = ProjectMemberInvite.objects.get(workspace__slug=slug, project_id=project_id, pk=pk)
+        if settings.SSO_MODE == "required" and not self.valid_recipient(request, project_invitation):
+            return Response(status=404)
         serializer = ProjectMemberInvitePublicSerializer(project_invitation)
         return Response(serializer.data, status=status.HTTP_200_OK)

@@ -17,7 +17,6 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 # Module imports
-from plane.company_sso.mail import legacy_mail_enabled
 from plane.db.models import EmailNotificationLog, Issue, User
 from plane.license.utils.instance_value import get_email_configuration
 from plane.settings.redis import redis_instance
@@ -46,9 +45,6 @@ def release_lock(lock_id):
 
 @shared_task
 def stack_email_notification():
-    if not legacy_mail_enabled():
-        return
-
     # get all email notifications
     email_notifications = EmailNotificationLog.objects.filter(processed_at__isnull=True).order_by("receiver").values()
 
@@ -162,9 +158,6 @@ def process_html_content(content):
 
 @shared_task
 def send_email_notification(issue_id, notification_data, receiver_id, email_notification_ids):
-    if not legacy_mail_enabled():
-        return
-
     # Convert UUIDs to a sorted, concatenated string
     sorted_ids = sorted(email_notification_ids)
     ids_str = "_".join(str(id) for id in sorted_ids)

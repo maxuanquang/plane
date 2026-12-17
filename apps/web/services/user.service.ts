@@ -57,7 +57,7 @@ export class UserService extends APIService {
     return this.get("/api/users/me/", { validateStatus: null })
       .then((response) => response?.data)
       .catch((error) => {
-        throw error?.response ?? error;
+        throw error?.response;
       });
   }
 

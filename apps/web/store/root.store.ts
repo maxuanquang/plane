@@ -137,15 +137,13 @@ export class CoreRootStore {
     this.timelineStore = new TimeLineStore(this);
   }
 
-  resetOnSignOut(preserveInstance = false) {
+  resetOnSignOut() {
     // handling the system theme when user logged out from the app
     localStorage.setItem("theme", "system");
-    // Keep the SSO sign-out prompt in the current language until the next document load.
-    if (!preserveInstance) void setLanguage(FALLBACK_LANGUAGE);
+    void setLanguage(FALLBACK_LANGUAGE);
     this.router = new RouterStore();
     this.commandPalette = new CommandPaletteStore();
-    this.analytics = new AnalyticsStore();
-    if (!preserveInstance) this.instance = new InstanceStore();
+    this.instance = new InstanceStore();
     this.user = new UserStore(this);
     this.workspaceRoot = new WorkspaceRootStore(this);
     this.projectRoot = new ProjectRootStore(this);

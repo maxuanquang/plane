@@ -139,16 +139,12 @@ function CollaborativeDocumentEditorInner(props: ICollaborativeDocumentEditorPro
 
 // Outer component that provides collaboration context
 function CollaborativeDocumentEditor(props: ICollaborativeDocumentEditorProps) {
-  const { id, realtimeConfig, serverHandler, user, draftSession } = props;
+  const { id, realtimeConfig, serverHandler, user } = props;
 
-  const token = useMemo(
-    () => JSON.stringify(draftSession ? { expectedUserId: draftSession.userId } : user),
-    [user, draftSession]
-  );
+  const token = useMemo(() => JSON.stringify(user), [user]);
 
   return (
     <CollaborationProvider
-      draftSession={draftSession}
       docId={id}
       serverUrl={realtimeConfig.url}
       authToken={token}

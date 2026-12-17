@@ -19,9 +19,8 @@ export abstract class APIService {
     this.baseURL = baseURL || env.API_BASE_URL;
     this.axiosInstance = create({
       baseURL: this.baseURL,
-      ...(env.SSO_MODE === "required" ? { maxRedirects: 0, proxy: false } : {}),
       withCredentials: true,
-      timeout: env.SSO_MODE === "required" ? 5000 : 20000,
+      timeout: 20000,
     });
     this.setupInterceptors();
   }

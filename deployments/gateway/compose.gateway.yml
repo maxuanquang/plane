@@ -1,0 +1,56 @@
+# Use with the CE self-hosted compose file, replacing any previous SSO overlay.
+# The API has no public ports. Only the Plane gateway may proxy to Caddy.
+x-gateway-api: &gateway-api
+  image: local/plane-api:${PLANE_RELEASE:?set release}
+  pull_policy: never
+  environment:
+    SSO_MODE: required
+    SSO_EXPECTED_MODE: required
+    ENTRA_TENANT_ID: ${ENTRA_TENANT_ID:?set Entra tenant}
+    COMPANY_EMAIL_DOMAIN: ${COMPANY_EMAIL_DOMAIN:?set employee domain}
+    WEB_URL: https://${APP_DOMAIN:?set Plane host}
+    SESSION_COOKIE_NAME: session-id
+    ADMIN_SESSION_COOKIE_NAME: admin-session-id
+    SESSION_COOKIE_AGE: "86400"
+    SESSION_SAVE_EVERY_REQUEST: "0"
+    DISABLE_WORKSPACE_CREATION: "1"
+
+services:
+  api: *gateway-api
+  worker: *gateway-api
+  beat-worker: *gateway-api
+  migrator: *gateway-api
+  web:
+    image: local/plane-web:${PLANE_RELEASE:?set release}
+    pull_policy: never
+    environment:
+      # Several hundred assets per cold start, up to 30 users sharing a proxy.
+      WEB_ASSET_RATE_LIMIT: "18000"
+  admin:
+    image: local/plane-admin:${PLANE_RELEASE:?set release}
+    pull_policy: never
+  live:
+    image: local/plane-live:${PLANE_RELEASE:?set release}
+    pull_policy: never
+    environment:
+      WEB_URL: https://${APP_DOMAIN:?set Plane host}
+      CORS_ALLOWED_ORIGINS: https://${APP_DOMAIN:?set Plane host}
+      SESSION_COOKIE_NAME: session-id
+      API_BASE_URL: http://api:8000
+  proxy:
+    image: local/plane-proxy:${PLANE_RELEASE:?set release}
+    pull_policy: never
+    ports: !reset []
+    environment:
+      SITE_ADDRESS: ":80"
+      TRUSTED_PROXIES: ${PLANE_GATEWAY_IP:?set nginx address}/32
+    networks:
+      default: {}
+      gateway_ingress:
+        ipv4_address: ${PLANE_CADDY_IP:?set proxy address}
+        aliases: [proxy]
+
+networks:
+  gateway_ingress:
+    external: true
+    name: ${PLANE_INGRESS:-plane-gateway-ingress}

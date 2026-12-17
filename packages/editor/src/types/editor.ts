@@ -4,7 +4,6 @@
  * See the LICENSE file for details.
  */
 
-import type { DraftSession } from "@/hooks/company-sso-cache";
 import type { Content, Extensions, JSONContent, RawCommands } from "@tiptap/core";
 import type { MarkType, NodeType } from "@tiptap/pm/model";
 import type { Selection } from "@tiptap/pm/state";
@@ -197,7 +196,6 @@ export type ICollaborativeDocumentEditorProps = Omit<IEditorProps, "initialValue
   dragDropEnabled?: boolean;
   editable: boolean;
   realtimeConfig: TRealtimeConfig;
-  draftSession?: DraftSession;
   serverHandler?: TServerHandler;
   user: TUserDetails;
   extendedDocumentEditorProps?: ICollaborativeDocumentEditorPropsExtended;

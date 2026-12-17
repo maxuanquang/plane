@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 # Third party imports
+from django.conf import settings
 from rest_framework import serializers
 
 # Module imports
@@ -166,6 +167,12 @@ class WorkSpaceMemberInvitePublicSerializer(BaseSerializer):
     """
 
     workspace = WorkspaceLiteSerializer(read_only=True)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if settings.SSO_MODE == "required":
+            fields.pop("message", None)  # The rendered email can contain the full invitation link.
+        return fields
 
     class Meta:
         model = WorkspaceMemberInvite

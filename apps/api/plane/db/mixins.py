@@ -6,8 +6,7 @@
 from typing import Any
 
 # Django imports
-from django.conf import settings
-from django.db import models, transaction
+from django.db import models
 from django.utils import timezone
 
 # Module imports
@@ -76,21 +75,7 @@ class SoftDeleteModel(models.Model):
             self.deleted_at = timezone.now()
             self.save(using=using)
 
-            if settings.SSO_CONFIG.mode == "required":
-                from functools import partial
-
-                transaction.on_commit(
-                    partial(
-                        soft_delete_related_objects.delay,
-                        self._meta.app_label,
-                        self._meta.model_name,
-                        self.pk,
-                        using=using,
-                    ),
-                    using=using,
-                )
-            else:
-                soft_delete_related_objects.delay(self._meta.app_label, self._meta.model_name, self.pk, using=using)
+            soft_delete_related_objects.delay(self._meta.app_label, self._meta.model_name, self.pk, using=using)
 
         else:
             # Perform hard delete if soft deletion is not enabled

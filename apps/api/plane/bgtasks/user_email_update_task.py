@@ -13,7 +13,6 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
 
 # Module imports
-from plane.company_sso.mail import legacy_mail_enabled
 from plane.license.utils.instance_value import get_email_configuration
 from plane.utils.email import generate_plain_text_from_html
 from plane.utils.exception_logger import log_exception
@@ -21,9 +20,6 @@ from plane.utils.exception_logger import log_exception
 
 @shared_task
 def send_email_update_magic_code(email, token):
-    if not legacy_mail_enabled():
-        return
-
     try:
         (
             EMAIL_HOST,
@@ -75,9 +71,6 @@ def send_email_update_confirmation(email):
     Args:
         email: The new email address that was successfully updated
     """
-    if not legacy_mail_enabled():
-        return
-
     try:
         (
             EMAIL_HOST,

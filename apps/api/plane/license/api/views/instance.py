@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 # Module imports
 from plane.app.views import BaseAPIView
+from plane.authentication.rate_limit import BootstrapThrottle
 from plane.db.models import Workspace
 from plane.license.api.permissions import InstanceAdminPermission
 from plane.license.api.serializers import InstanceSerializer
@@ -26,6 +27,8 @@ from django.views.decorators.cache import cache_control
 
 
 class InstanceEndpoint(BaseAPIView):
+    throttle_classes = [BootstrapThrottle]
+
     def get_permissions(self):
         if self.request.method == "PATCH":
             return [InstanceAdminPermission()]
@@ -34,8 +37,6 @@ class InstanceEndpoint(BaseAPIView):
     @cache_response(60 * 60 * 2, user=False)
     @method_decorator(cache_control(private=True, max_age=12))
     def get(self, request):
-        if settings.SSO_CONFIG.mode == "required":
-            return Response({"config": {"sso_required": True, "is_workspace_creation_disabled": True}, "instance": {}})
         instance = Instance.objects.first()
 
         # get the instance
@@ -120,7 +121,7 @@ class InstanceEndpoint(BaseAPIView):
         data = {}
         # Authentication
         data["enable_signup"] = ENABLE_SIGNUP == "1"
-        data["is_workspace_creation_disabled"] = DISABLE_WORKSPACE_CREATION == "1"
+        data["is_workspace_creation_disabled"] = settings.SSO_MODE == "required" or DISABLE_WORKSPACE_CREATION == "1"
         data["is_google_enabled"] = IS_GOOGLE_ENABLED == "1"
         data["is_github_enabled"] = IS_GITHUB_ENABLED == "1"
         data["is_gitlab_enabled"] = IS_GITLAB_ENABLED == "1"

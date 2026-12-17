@@ -9,11 +9,11 @@ import logging
 from celery import shared_task
 
 # Django imports
+from django.conf import settings
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
 
 # Module imports
-from plane.company_sso.mail import legacy_mail_enabled
 from plane.db.models import User, Workspace, WorkspaceMemberInvite
 from plane.license.utils.instance_value import get_email_configuration
 from plane.utils.email import generate_plain_text_from_html
@@ -22,9 +22,6 @@ from plane.utils.exception_logger import log_exception
 
 @shared_task
 def workspace_invitation(email, workspace_id, token, current_site, inviter):
-    if not legacy_mail_enabled():
-        return
-
     try:
         user = User.objects.get(email=inviter)
 
@@ -63,8 +60,15 @@ def workspace_invitation(email, workspace_id, token, current_site, inviter):
 
         text_content = generate_plain_text_from_html(html_content)
 
-        workspace_member_invite.message = text_content
-        workspace_member_invite.save()
+        if settings.SSO_MODE == "required":
+            # Do not overwrite a concurrent role change, rejection or soft deletion.
+            if not WorkspaceMemberInvite.objects.filter(pk=workspace_member_invite.pk, responded_at=None).update(
+                message=text_content
+            ):
+                return
+        else:
+            workspace_member_invite.message = text_content
+            workspace_member_invite.save()
 
         connection = get_connection(
             host=EMAIL_HOST,

@@ -4,8 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
-import { CompanyInvitations } from "@/components/company-sso/invitations";
+import { invitationResult, isCompanySSO } from "@/lib/company-sso/session";
 import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
@@ -79,9 +78,13 @@ function UserInvitationsPage() {
     workspaceService
       .joinWorkspaces({ invitations: invitationsRespond })
       .then(() => {
-        mutate(USER_WORKSPACES_LIST);
         const firstInviteId = invitationsRespond[0];
         const redirectWorkspace = invitations?.find((i) => i.id === firstInviteId)?.workspace;
+        if (isCompanySSO()) {
+          window.location.replace(invitationResult(true, redirectWorkspace?.slug));
+          return;
+        }
+        mutate(USER_WORKSPACES_LIST);
         updateUserProfile({ last_workspace_id: redirectWorkspace?.id })
           .then(() => {
             setIsJoiningWorkspaces(false);
@@ -206,7 +209,4 @@ function UserInvitationsPage() {
   );
 }
 
-const LegacyPage = observer(UserInvitationsPage);
-export default function InvitationsPage() {
-  return companySession ? <CompanyInvitations /> : <LegacyPage />;
-}
+export default observer(UserInvitationsPage);

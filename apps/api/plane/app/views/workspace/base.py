@@ -25,7 +25,6 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 
-from plane.company_sso import lifecycle
 from plane.app.permissions import (
     WorkSpaceAdminPermission,
     WorkSpaceBasePermission,
@@ -76,14 +75,11 @@ class WorkSpaceViewSet(BaseViewSet):
             .filter(
                 workspace_member__member=self.request.user,
                 workspace_member__is_active=True,
-                workspace_member__deleted_at__isnull=True,
             )
             .annotate(total_members=member_count)
         )
 
     def create(self, request):
-        if lifecycle.required():
-            return Response(status=status.HTTP_403_FORBIDDEN)
         try:
             (DISABLE_WORKSPACE_CREATION,) = get_configuration_value(
                 [
@@ -154,23 +150,13 @@ class WorkSpaceViewSet(BaseViewSet):
                     status=status.HTTP_409_CONFLICT,
                 )
 
-    def list(self, request, *args, **kwargs):
-        # The collection has no slug. get_queryset scopes every row to active
-        # membership, including an empty result for a newly linked account.
-        if lifecycle.required():
-            return super().list(request, *args, **kwargs)
-        return self._ce_list(request, *args, **kwargs)
-
     @allow_permission([ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
-    def _ce_list(self, request, *args, **kwargs):
+    def list(self, request, *args, **kwargs):
         return super().list(request, *args, **kwargs)
 
-    # DRF's partial_update calls self.update(partial=True). Both verbs
-    # therefore recheck the administrator once under the same workspace lock.
-    @lifecycle.membership_write("workspace")
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
-    def update(self, request, *args, **kwargs):
-        return super().update(request, *args, **kwargs)
+    def partial_update(self, request, *args, **kwargs):
+        return super().partial_update(request, *args, **kwargs)
 
     def remove_last_workspace_ids_from_user_settings(self, id: uuid.UUID) -> None:
         """
@@ -179,7 +165,6 @@ class WorkSpaceViewSet(BaseViewSet):
         Profile.objects.filter(last_workspace_id=id).update(last_workspace_id=None)
         return
 
-    @lifecycle.membership_write("workspace")
     @allow_permission([ROLE.ADMIN], level="WORKSPACE")
     def destroy(self, request, *args, **kwargs):
         # Get the workspace
@@ -214,11 +199,7 @@ class UserWorkSpacesEndpoint(BaseAPIView):
                 )
             )
             .annotate(role=role, total_members=member_count)
-            .filter(
-                workspace_member__member=request.user,
-                workspace_member__is_active=True,
-                workspace_member__deleted_at__isnull=True,
-            )
+            .filter(workspace_member__member=request.user, workspace_member__is_active=True)
             .distinct()
         )
 

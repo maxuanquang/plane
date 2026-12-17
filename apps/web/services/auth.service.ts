@@ -11,8 +11,6 @@ import type { ICsrfTokenData, IEmailCheckData, IEmailCheckResponse } from "@plan
 // services
 import { APIService } from "@/services/api.service";
 
-import { companySession } from "./company-sso.service";
-
 export class AuthService extends APIService {
   constructor() {
     super(API_BASE_URL);
@@ -62,7 +60,6 @@ export class AuthService extends APIService {
   }
 
   async signOut(baseUrl: string): Promise<any> {
-    if (companySession) return companySession.logout();
     const data = await this.requestCSRFToken();
     const csrfToken = data?.csrf_token;
 

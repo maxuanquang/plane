@@ -4,7 +4,6 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
 import React, { useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -99,7 +98,7 @@ export const ViewListItemAction = observer(function ViewListItemAction(props: Pr
         </Tooltip>
       </div>
 
-      {!companySession && view?.anchor && publishLink ? (
+      {view?.anchor && publishLink ? (
         <button type="button" className="flex-shrink-0 cursor-pointer" onClick={() => setPublishModalOpen(true)}>
           <Badge
             variant="success"

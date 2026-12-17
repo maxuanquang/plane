@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { isCompanySSO } from "@/lib/company-sso/session";
 import { observable, action, makeObservable, runInAction } from "mobx";
 // types
 import type { IInstance, IInstanceConfig } from "@plane/types";
@@ -62,7 +63,9 @@ export class InstanceStore implements IInstanceStore {
       runInAction(() => {
         this.isLoading = false;
         this.instance = instanceInfo.instance;
-        this.config = instanceInfo.config;
+        this.config = isCompanySSO()
+          ? { ...instanceInfo.config, is_workspace_creation_disabled: true }
+          : instanceInfo.config;
       });
     } catch (error) {
       runInAction(() => {

@@ -4,8 +4,6 @@
  * See the LICENSE file for details.
  */
 
-import { companySession } from "@/services/company-sso.service";
-import { ManageInvitations } from "@/components/company-sso/manage";
 import { useEffect } from "react";
 import { observer } from "mobx-react";
 import { useForm, Controller, useFieldArray } from "react-hook-form";
@@ -64,15 +62,7 @@ const defaultValues: FormValues = {
   ],
 };
 
-export function SendProjectInvitationModal(props: Props) {
-  const scope = { workspaceSlug: props.workspaceSlug, projectId: props.projectId };
-  if (companySession)
-    return props.isOpen ? (
-      <ManageInvitations key={JSON.stringify(scope)} scope={scope} onClose={props.onClose} />
-    ) : null;
-  return <LegacyModal {...props} />;
-}
-const LegacyModal = observer(function LegacySendProjectInvitationModal(props: Props) {
+export const SendProjectInvitationModal = observer(function SendProjectInvitationModal(props: Props) {
   const { isOpen, onClose, onSuccess, projectId, workspaceSlug } = props;
   // plane hooks
   const { t } = useTranslation();

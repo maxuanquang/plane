@@ -3,7 +3,6 @@
 # See the LICENSE file for details.
 
 # Django imports
-from django.conf import settings
 from django.core.management import BaseCommand, CommandError
 
 # Module imports
@@ -19,8 +18,6 @@ class Command(BaseCommand):
         parser.add_argument("email", type=str, help="user email")
 
     def handle(self, *args, **options):
-        if settings.SSO_CONFIG.mode == "required":
-            raise CommandError("Email reactivation is disabled with required SSO")
         # get the workspace slug and user email from console
         slug = options.get("slug") or ""
         email = options.get("email") or ""
