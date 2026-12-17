@@ -31,7 +31,23 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | Mã mới | 42 | Không nhập tệp bổ sung từ PR #3. Xây các chức năng cần thiết trong mô-đun riêng. Tên đường dẫn có thể trùng theo quy ước của framework. |
 | Tạo lại tệp khóa | 2 | Tạo bằng công cụ của dự án từ đầu vào mới, giữ lịch sử migration và chỉ thay phụ thuộc khi có nhu cầu thực tế. |
 | Bản dịch | 22 | Bắt đầu từ bản dịch PR #1, thêm khóa phục vụ luồng mới và kiểm tra tính nhất quán giữa các ngôn ngữ. |
-| Mã gốc PR #1 | 91 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
+| Kiểm soát bắt buộc | 11 | Chứng minh hành vi ở từng điểm dưới đây bằng kiểm thử. Ưu tiên mô-đun riêng, chỉ thay mã CE nếu không có điểm mở rộng phù hợp. |
+| Mã gốc PR #1 | 80 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
+
+### Các điểm nối cần đối chiếu sau rà soát
+
+Các số trong bảng trỏ đến mục 6 của [đặc tả](2026-12-17-plane-app-gateway-design.md). Đường dẫn API tương đối với `apps/api/plane/`, đường dẫn Live tương đối với `apps/live/src/`.
+
+| Mục | Điểm nối | Ràng buộc khi viết mới |
+| --- | --- | --- |
+| 1.1 | `app/views/workspace/member.py`, `app/views/project/base.py`, `db/management/commands/reactivate_workspace_member.py` | Chỉ ghi cột tùy chọn sau kiểm tra lại quyền. Chặn kích hoạt theo email trong required. |
+| 1.2 | `hocuspocus.ts`, `extensions/database.ts`, `extensions/title-sync.ts` | Không cho cơ chế lưu trễ hoặc tiêu đề bỏ qua bước xác minh từng người gửi. |
+| 1.6 | `app/views/page/live.py`, `controllers/pdf-export.controller.ts` | Tách quyền đọc trang khỏi POST kiểm tra CSRF và quyền xuất PDF. |
+| 1.7 | `bgtasks/webhook_task.py` | Chặn cả lần gửi đầu và thử lại trong required. Không ghi nội dung sự kiện. |
+| 2.2 | `app/views/project/member.py` | Dùng cùng ma trận quyền khi thêm trực tiếp và khi mời. |
+| 2.5 | `license/api/views/admin.py` | Kiểm tra mật khẩu riêng, đúng vai trò và đúng liên kết. |
+
+Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các lớp HTTP của Web và Admin, `use-tree-source.ts`, `app/permissions/base.py`, `utils/issue_tree.py` và `app/views/issue/tree.py` cho 1.6 và 2.3. Ghi nhận riêng các migration mới 0002, 0003, logic chặn và cấp lại email (1.3, 1.4, 2.1). Phần điều phối tab và lỗi kho phiên (1.5, 2.4) thuộc cấu hình Plane của kho App Gateway. Không mang mã runtime PR #3 sang để đáp ứng các yêu cầu trên.
 
 ### Kiểm tra trước khi duyệt mã
 
@@ -51,13 +67,13 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | M | `apps/api/plane/app/views/asset/base.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/app/views/asset/v2.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/app/views/issue/attachment.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/app/views/page/live.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/app/views/project/base.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/app/views/page/live.py` | Kiểm soát bắt buộc |
+| M | `apps/api/plane/app/views/project/base.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/app/views/project/invite.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/app/views/project/member.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/app/views/project/member.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/app/views/user/base.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/app/views/workspace/base.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/app/views/workspace/member.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/app/views/workspace/member.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/authentication/middleware/session.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/authentication/utils/redirection_path.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/authentication/utils/workspace_project_join.py` | Mã gốc PR #1 |
@@ -71,7 +87,7 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | M | `apps/api/plane/bgtasks/user_activation_email_task.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/bgtasks/user_deactivation_email_task.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/bgtasks/user_email_update_task.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/bgtasks/webhook_task.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/bgtasks/webhook_task.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/bgtasks/workspace_invitation_task.py` | Mã gốc PR #1 |
 | A | `apps/api/plane/company_sso/__init__.py` | Mã mới |
 | A | `apps/api/plane/company_sso/access.py` | Loại khỏi bản mới |
@@ -104,9 +120,9 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | A | `apps/api/plane/company_sso/tasks.py` | Mã mới |
 | A | `apps/api/plane/company_sso/urls.py` | Mã mới |
 | A | `apps/api/plane/company_sso/views.py` | Mã mới |
-| M | `apps/api/plane/db/management/commands/reactivate_workspace_member.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/db/management/commands/reactivate_workspace_member.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/db/mixins.py` | Mã gốc PR #1 |
-| M | `apps/api/plane/license/api/views/admin.py` | Mã gốc PR #1 |
+| M | `apps/api/plane/license/api/views/admin.py` | Kiểm soát bắt buộc |
 | M | `apps/api/plane/license/api/views/instance.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/middleware/db_routing.py` | Mã gốc PR #1 |
 | M | `apps/api/plane/settings/common.py` | Mã gốc PR #1 |
@@ -133,11 +149,11 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | M | `apps/api/pyproject.toml` | Mã gốc PR #1 |
 | M | `apps/api/uv.lock` | Tạo lại tệp khóa |
 | M | `apps/live/src/controllers/collaboration.controller.ts` | Mã gốc PR #1 |
-| M | `apps/live/src/controllers/pdf-export.controller.ts` | Mã gốc PR #1 |
+| M | `apps/live/src/controllers/pdf-export.controller.ts` | Kiểm soát bắt buộc |
 | M | `apps/live/src/env.ts` | Mã gốc PR #1 |
-| M | `apps/live/src/extensions/database.ts` | Mã gốc PR #1 |
-| M | `apps/live/src/extensions/title-sync.ts` | Mã gốc PR #1 |
-| M | `apps/live/src/hocuspocus.ts` | Mã gốc PR #1 |
+| M | `apps/live/src/extensions/database.ts` | Kiểm soát bắt buộc |
+| M | `apps/live/src/extensions/title-sync.ts` | Kiểm soát bắt buộc |
+| M | `apps/live/src/hocuspocus.ts` | Kiểm soát bắt buộc |
 | M | `apps/live/src/lib/auth-middleware.ts` | Mã gốc PR #1 |
 | M | `apps/live/src/lib/auth.ts` | Mã gốc PR #1 |
 | A | `apps/live/src/lib/company-sso.ts` | Mã mới |

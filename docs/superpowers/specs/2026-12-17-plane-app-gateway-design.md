@@ -6,9 +6,9 @@
 
 **Kiến trúc đã chốt** — Dùng App Gateway cho đăng nhập Microsoft của Plane. Các ứng dụng đang chạy giữ nguyên mã nguồn, giao thức nhận danh tính và quyền hiện có. Nhân viên đủ điều kiện được tạo tài khoản Plane khi đăng nhập lần đầu. Quản trị viên vẫn phải mời họ vào workspace.
 
-**Đề xuất để duyệt** — Dùng vai trò `Plane.Access` gán trực tiếp cho từng nhân viên. Tách cấu hình và phiên của Plane trong App Gateway. Giữ khóa người dùng `(tid, oid)` của Plane. Giới hạn mỗi phiên ở cổng trong 10 phút như cấu hình gateway hiện có. Thêm một cột `reauth_after` trong bảng định danh của module SSO để vé cũ không mở lại được phiên sau khi quản trị viên mở khóa tài khoản. Chi phí là thêm một bộ kiểm tra phiên nội bộ và đôi lúc phải quay lại Microsoft để xác thực khi đang làm việc.
+**Đề xuất để duyệt** — Dùng vai trò `Plane.Access` gán trực tiếp cho từng nhân viên. Tách cấu hình và phiên của Plane trong App Gateway. Giữ khóa người dùng `(tid, oid)` của Plane. Giới hạn mỗi phiên ở cổng trong 10 phút như cấu hình gateway hiện có. Thêm bảng chặn theo danh tính Microsoft để có thể khóa cả người chưa đăng nhập lần nào. Thêm cột `reauth_after` trong bảng định danh của module SSO để vé cũ không mở lại được phiên sau khi quản trị viên mở khóa tài khoản. Chi phí là thêm một bộ kiểm tra phiên nội bộ và đôi lúc phải quay lại Microsoft để xác thực khi đang làm việc.
 
-Đọc cùng [thiết kế chi tiết và dữ liệu](2026-12-17-plane-app-gateway-lld.md) và [bảng xử lý từng tệp PR #2, #3](2026-12-17-plane-app-gateway-inventory.md). Ba tệp tạo thành một đặc tả. Khi có khác biệt với tài liệu Microsoft SSO cũ, bộ này quy định hành vi đích sau khi được duyệt. Kế hoạch cũ không áp dụng cho thay đổi này.
+Đọc cùng [thiết kế chi tiết và dữ liệu](2026-12-17-plane-app-gateway-lld.md) và [bảng xử lý từng tệp PR #2, #3](2026-12-17-plane-app-gateway-inventory.md). Ba tệp tạo thành một đặc tả. Khi có khác biệt với tài liệu Microsoft SSO cũ, bộ này quy định hành vi đích sau khi được duyệt. Kế hoạch cũ không áp dụng cho thay đổi này. Mục 6 liên kết đủ 12 phát hiện của lần rà soát tại `2aa4a8d` với quy tắc thiết kế và ca nghiệm thu.
 
 ## 1. Mục đích và giới hạn
 
@@ -46,10 +46,19 @@ Mốc đối chiếu gồm Plane `preview@4832afa` sau khi hợp nhất tài li�
 | Đã là thành viên | Giữ nguyên ID, lịch sử, quyền và đường dẫn hợp lệ. Chỉ được tự tham gia dự án Public trong workspace đã có quyền theo quy tắc hiện hành. |
 | Đổi tài khoản, thay UPN hoặc trùng email | Khóa giao diện cũ. Khi cần đối soát, hiện mã tra cứu cho quản trị viên. Không chuyển quyền bằng so khớp email. |
 | Hết phiên khi đang sửa | Dừng ghi, báo “Phiên đã hết hạn. Đăng nhập lại để tiếp tục”. Cảnh báo nếu còn thay đổi chưa đồng bộ. Không tự phát lại thao tác ghi. |
+| Đăng nhập cùng lúc ở hai tab | Một lần đăng nhập thắng. Tab còn lại dừng và yêu cầu tải lại, không thay cookie của phiên thắng. |
+| Dịch vụ phiên gặp sự cố | Dừng truy cập, báo tạm thời không xác minh được phiên. Người dùng có thể thử lại, không bị chuyển về Microsoft liên tục. |
+| Đã bị chặn trước lần đăng nhập đầu tiên | Không cấp phiên, không tạo tài khoản hoặc quyền thành viên, kể cả khi Entra còn trả vai trò cũ. |
 
 **Cấp quyền.** Duy trì yêu cầu gán quyền tại Enterprise Application hiện hữu. Thêm vai trò dành cho User, giá trị chính xác `Plane.Access` với ID mới và URI HTTPS callback chính xác cho host Plane. Giữ mọi role ID, URI, người dùng, assignment và yêu cầu quyền khác. Đối chiếu bản trước/sau, tránh thay cả danh sách bằng cấu hình thiếu. Không cấp quyền Microsoft Graph mới cho ứng dụng. Cấp trực tiếp theo danh sách nhân viên đang làm việc, tài khoản cá nhân loại Member, đang hoạt động và có UPN thuộc đúng miền. Loại khách, tài khoản dịch vụ, hộp thư chung, tài khoản bị khóa và người đã nghỉ. Tài khoản mới cần được gán khi tiếp nhận. Không suy ra tư cách nhân viên từ hậu tố email. Người quản trị Plane cũng cần vai trò vào cổng.
 
 **Giới hạn cần hiểu.** Việc xác nhận là nhân viên dựa vào quy trình gán và rà soát quyền của quản trị viên. Token không chứng minh riêng rằng một Member là người thật, còn đi làm hay đang dùng hộp thư chung. Dùng UPN do tổ chức quản lý làm địa chỉ tài khoản, kể cả khi trường mail trống. Đối soát UPN khác mail trước khi mở quyền. Không gửi nội dung riêng tới địa chỉ chưa được xác nhận nhận thư đúng người.
+
+### Quy tắc quản trị và bàn giao tài khoản
+
+- **Quản trị workspace** dùng SSO. Quyền quản trị hệ thống đòi hỏi thêm liên kết đã đối soát, vai trò InstanceAdmin hợp lệ và bước xác minh mật khẩu riêng. Bản này chỉ hỗ trợ quản trị hệ thống đã có mật khẩu dùng được. Chặn cấp vai trò đó cho tài khoản chỉ có SSO. Không hạn chế việc bổ nhiệm quản trị workspace theo quyền hiện hành.
+- **Khi nhân viên nghỉ việc**, người vận hành chặn theo cặp `(tid, oid)` ngay cả khi chưa có tài khoản Plane, đồng thời gỡ vai trò và khóa tài khoản theo quy trình Entra. Khi cấp lại địa chỉ cho người khác, yêu cầu đối tượng Entra mới với oid mới. Không chuyển tài khoản Microsoft, liên kết Plane hoặc tư cách thành viên giữa hai người.
+- **Cấp quyền dự án** phải phù hợp với quyền workspace khi cấp và khi nhận. Việc cấp mới và kiểm tra quyền đã tồn tại là hai thao tác riêng. Giữ ngoại lệ của PR #1 cho quản trị workspace đang là Guest dự án khi gán loại cho việc họ được xem. Xem ma trận ở mục 2 của LLD.
 
 ## 3. System design
 
@@ -62,20 +71,35 @@ flowchart LR
   O --> E[Microsoft Entra ID]
   V -->|Khóa xác minh| E
   O --> R[(Redis riêng cho Plane)]
-  V --> R
+  V -->|Phiên, lượt đăng nhập, bản sao danh sách chặn| R
   G -->|Yêu cầu đã kiểm tra| C[Caddy nội bộ]
   C --> W[Web và Admin]
   C --> A[Plane API]
   C --> L[Live và PDF]
-  L -->|Kiểm tra quyền trang| A
+  L -->|Xác minh trước khi gộp thay đổi và xuất PDF| A
   A -->|mTLS nội bộ| V
   A --> D[(PostgreSQL)]
   A --> F[Kho tệp riêng]
+  M[Lệnh quản trị nội bộ] -->|Chặn hoặc mở lại theo tid và oid| D
+  M -->|Đồng bộ danh sách chặn qua mTLS| V
+  A --> Q[Hàng đợi tác vụ]
+  Q --> J[Worker kiểm tra lại quyền]
+  J --> D
 ```
 
 - **App Gateway** sở hữu đăng nhập, kiểm tra role, xác minh token và cấp mã tham chiếu phiên. Đề xuất một cấu hình triển khai tùy chọn theo mẫu Excel, dùng cùng kho mã, ảnh cơ sở và đăng ký Entra. Riêng Plane có Nginx, OAuth2 Proxy, Redis, bí mật cookie, thông tin xác thực dịch vụ và bộ kiểm tra riêng. Không khởi động lại các dịch vụ app khác khi cập nhật Plane. Phân bổ giới hạn CPU, RAM, kết nối, dung lượng Redis và đo tải trước khi dùng chung máy.
 - **Plane** chỉ nhận thông tin qua tuyến nội bộ. API xác nhận mã phiên qua kết nối TLS xác thực hai chiều (mTLS), rồi mới cho phép tạo hoặc dùng phiên Django. Mã này cho phép kiểm tra lại kết nối Live sau khi đã nâng cấp WebSocket mà không chuyển token Microsoft qua Plane. Không cho Web, Live hoặc worker truy cập trực tiếp kho phiên gateway.
 - **Hạ tầng** chỉ đưa cổng Nginx của Plane ra loopback cho Tunnel. Caddy, API, Live, OAuth2 Proxy, Redis và đường kiểm tra nội bộ không công bố cổng ra máy chủ. Gỡ đường tới cổng Caddy cũ khi chuyển. Mạng Docker riêng, chỉ cặp dịch vụ cần liên lạc mới dùng chung mạng. Thiết lập kiểm tra ở Caddy và API cho truy cập trực tiếp, thu hẹp trusted proxies. Không dùng IP làm bằng chứng danh tính người dùng.
+
+### Ranh giới trách nhiệm sau rà soát
+
+| Thành phần | Điều kiện phải bảo đảm |
+| --- | --- |
+| Gateway và Redis | Một phiên có hiệu lực cho cùng lượt đăng nhập trên các tab. Áp dụng danh sách chặn trước khi cấp và khi kiểm lại phiên. Sự cố kho phiên không mở đường đăng nhập khác. |
+| Plane API và PostgreSQL | DB chính giữ danh sách chặn độc lập với tài khoản. Kiểm tra trong giao dịch tạo tài khoản, lưu phiên và ghi nghiệp vụ. Không cho phép một lần lưu tùy chọn phục hồi vai trò cũ. |
+| Web và Admin | Lấy mã CSRF mới sau khi xoay phiên, ngừng gửi yêu cầu cũ khi đổi người. Tách quyền quản trị hệ thống, workspace và dự án. |
+| Live và PDF | Xác minh theo người gửi trước khi thay đổi trạng thái chung hoặc phát cho người khác. Kiểm tra CSRF của yêu cầu xuất PDF tại API trước khi dựng tệp. |
+| Worker | Trong `required`, tắt webhook đi ở cả bước tạo tác vụ và gửi lại. Chỉ gửi thư mời khi có quyền và địa chỉ đã đối soát. Trong `off`, giữ hành vi của PR #1. |
 
 ### Tương thích ngược có thể kiểm chứng
 
@@ -92,13 +116,13 @@ Theo `config/nginx/snippets/excel-routes.conf`, tuyến sử dụng chấp nhậ
 
 ## 4. Vận hành, nâng cấp và quay lui
 
-**Điều kiện chuyển** — Có bản phát hành tương thích của hai kho, chứng cứ kiểm thử Docker trên Ubuntu riêng, bản sao lưu đã kiểm tra khôi phục, danh sách cấu hình và quyền trước/sau, đường quản trị cứu hộ qua SSH hoạt động. Kiểm tra định danh quản trị bằng đúng cặp ID, phiên quản trị, danh sách lời mời cũ, thành viên mồ côi, email trùng, hàng đợi và tác vụ gửi. Ghi mốc đối chiếu ID, số lượng và quyền trên người dùng, workspace, dự án, công việc, cây, loại công việc và tệp. Chặn chuyển nếu còn sai lệch.
+**Điều kiện chuyển** — Có bản phát hành tương thích của hai kho, chứng cứ kiểm thử Docker trên Ubuntu riêng, bản sao lưu đã kiểm tra khôi phục, danh sách cấu hình và quyền trước/sau, đường quản trị cứu hộ qua SSH hoạt động. Kiểm tra định danh quản trị bằng đúng cặp ID, phiên quản trị, danh sách lời mời cũ, thành viên mồ côi, email trùng, hàng đợi và tác vụ gửi. Ghi mốc đối chiếu ID, số lượng và quyền trên người dùng, workspace, dự án, công việc, cây, loại công việc và tệp. Chặn chuyển nếu còn sai lệch. Xác nhận không còn webhook đang hoạt động hoặc tác vụ gửi lại chưa xử lý. Nếu có tích hợp đang dùng, dừng chuyển đổi để người quản trị quyết định. Không tự xóa cấu hình hay hàng đợi. Kiểm tra ít nhất một quản trị viên đăng nhập được bằng cả hai bước. Chỉ mở lưu lượng khi bản sao danh sách chặn ở gateway khớp DB chính.
 
 **Điều kiện bảo toàn quyền quản trị** — Trước khi chuyển, kiểm tra email do Access trả cho bản cũ, email trong Plane và UPN đã xác minh từ Entra cho cùng cặp `(tid, oid)` của quản trị viên. Sau khi bỏ khoảng trắng ngoài và chuyển chữ thường, ba giá trị phải trùng nhau. Nếu khác hoặc thiếu dữ kiện, giữ nguyên hệ thống đang chạy và dừng chuyển đổi. Không tự đổi email rồi đổi ngược khi quay lui. Bất kỳ yêu cầu đổi địa chỉ nào phải được xử lý riêng trước khi thử lại. Áp dụng cùng nguyên tắc đối soát cho các liên kết đang hoạt động thuộc đợt chuyển.
 
 **Trạng thái chuyển an toàn** — Khóa lưu lượng Plane và đóng Live, dừng ghi và tác vụ liên quan. Không chạy lẫn bản cũ và mới. Vô hiệu phiên web và quản trị cũ, bật bản mới bắt buộc gateway, kiểm tra origin cũ đã đóng. Đưa Tunnel riêng của Plane qua gateway giới hạn quản trị trước khi bỏ Access riêng của Plane. Kiểm tra lại từ bên ngoài, kể cả đường cũ và từ mạng nội bộ. Chỉ mở cho danh sách nhân viên sau kiểm tra và phê duyệt riêng. Không sửa tích hợp Access dùng chung hay xóa trường được app khác sử dụng.
 
-**Quay lui** — Khi sai người, lộ dữ liệu, quản trị viên bị chặn, ảnh hưởng app khác hoặc mất kiểm soát phiên, khóa host Plane trước. Thu hồi grant và phiên Plane, đóng Live, dừng tác vụ gửi và đối chiếu lời mời phát sinh. Giữ lịch sử, giữ các lời mời cũ còn hiệu lực. Chỉ đóng các lời mời phát sinh có rủi ro đã xác nhận theo quy trình có nhật ký. Không mở lại lời mời đã nhận, hết hạn hoặc bị thu hồi. Khôi phục Access giới hạn quản trị và xác nhận chặn người khác trước khi trả Tunnel về bản cũ `required` và cấu hình tương ứng. Chỉ rút role, assignment, callback và bí mật riêng của Plane sau khi xác nhận không còn phụ thuộc. Không tự phục hồi đè PostgreSQL, hạ migration hoặc chuyển `off` để xử lý sự cố.
+**Quay lui** — Khi sai người, lộ dữ liệu, quản trị viên bị chặn, ảnh hưởng app khác hoặc mất kiểm soát phiên, khóa host Plane trước. Thu hồi grant và phiên Plane, đóng Live, dừng tác vụ gửi và đối chiếu lời mời phát sinh. Giữ lịch sử, giữ các lời mời cũ còn hiệu lực. Chỉ đóng các lời mời phát sinh có rủi ro đã xác nhận theo quy trình có nhật ký. Không mở lại lời mời đã nhận, hết hạn hoặc bị thu hồi. Khôi phục Access giới hạn quản trị và xác nhận chặn người khác trước khi trả Tunnel về bản cũ `required` và cấu hình tương ứng. Chỉ rút role, assignment, callback và bí mật riêng của Plane sau khi xác nhận không còn phụ thuộc. Không tự phục hồi đè PostgreSQL, hạ migration hoặc chuyển `off` để xử lý sự cố. Bản cũ không đọc bảng chặn mới. Trước khi quay lui phải kiểm tra quản trị viên được phép không nằm trong danh sách chặn, giữ giới hạn chỉ quản trị viên và cách ly tác vụ cũ. Không nhận lại người dùng thường khi bản cũ chưa bảo đảm được các lệnh chặn đang hiệu lực.
 
 **Nâng cấp** — Giữ mã cổng trong kho gateway. Plane gom giao tiếp vào `company_sso`, một bộ chuyển đổi Live và lớp quản lý phiên web. Không tạo nhánh sửa riêng cho từng phiên bản CE. Đối chiếu đường dẫn, hành động, quyền, cookie, hợp đồng Live, luồng tệp và hook trước mỗi lần cập nhật. Mỗi điểm sửa mã PR #1 phải ghi rõ lý do, phương án dùng cơ chế mở rộng sẵn có, kiểm thử tương ứng và điều kiện gỡ bỏ. Dùng PR #1 làm chuẩn so sánh hành vi `off`. Đường mới mặc định bị từ chối đến khi được phân loại. Không tự cập nhật dấu kiểm tra danh sách route để vượt CI. Xem điều kiện theo tệp ở phụ lục.
 
@@ -118,3 +142,22 @@ Tất cả là yêu cầu kiểm thử cho bản triển khai tương lai. Chưa
 | Chất lượng vận hành | Đo độ trễ p95, tải Redis, CPU/RAM, số kết nối Live và lỗi khi 30 người dùng cùng thao tác. So với mốc trước thay đổi của Plane và Excel. Điều tra mọi 5xx, lỗi chéo hoặc suy giảm đáng kể trước khi duyệt. |
 
 Người triển khai chọn thư viện, cấu trúc mã nội bộ, cách đóng gói và công cụ kiểm thử trong các ràng buộc trên. Thay đổi khóa định danh, mô hình cấp quyền, cách tin cậy phiên hoặc tác động ứng dụng khác phải được duyệt lại.
+
+## 6. Nghiệm thu 12 vấn đề đã rà soát
+
+Mã ở cột đầu tương ứng với số mục trong báo cáo ngày 17/12. Cột cuối mô tả kết quả bắt buộc khi thử trên Ubuntu. Các ca này bổ sung cho mục 5, chưa phải kết quả chạy thử. Trong [LLD](2026-12-17-plane-app-gateway-lld.md), tìm mã có tiền tố R, ví dụ `R1.1`.
+
+| Mục | Nội dung và vị trí trong LLD | Tình huống và kết quả bắt buộc |
+| --- | --- | --- |
+| 1.1 | Lưu tùy chọn · mục 2 | Dừng giữa lúc đọc và ghi, hạ quyền hoặc gỡ thành viên ở giao dịch khác. Không khôi phục role hay is_active ở workspace hoặc dự án. Lệnh tái kích hoạt theo email bị chặn. |
+| 1.2 | Cộng tác · mục 3 | A và B sửa cùng trang trong 10 giây. Thu hồi quyền A trước khi nhận thay đổi của A. Máy B, tiêu đề và DB chỉ nhận phần hợp lệ. Thử cả lỗi ghi và gửi lại sau mất kết nối. |
+| 1.3 | Thời điểm buộc đăng nhập lại · mục 2 | Đồng hồ Entra nhanh 20 giây, khóa rồi mở sau 5 giây. Xóa cookie Django, gọi initial bằng vé cũ. Từ chối tại mốc 0 và +30 giây. Thử vé mới ở +31 giây, cùng các điều kiện khác hợp lệ. Kiểm cả Web, Admin và Live. |
+| 1.4 | Khóa trước lần đầu · mục 2, mục 3 | Chặn người chưa có Identity khi callback đang xử lý và khi mở phiên lần đầu. Thử lại với vai trò Entra cũ, mất Redis, đồng bộ lỗi. Không cấp quyền sau mốc chặn. |
+| 1.5 | Hai tab · mục 1, mục 2 | Hai tab chưa có cookie, hai tài khoản, đảo thứ tự callback và phản hồi. Chỉ một phiên thắng, tab thua không sửa cookie. Kiểm tra Live và đăng xuất, giữ nguyên thiết bị khác. |
+| 1.6 | CSRF · mục 3 | Tải dòng cây, gán loại, ghi từ Admin và xuất PDF sau khi đăng nhập và xoay phiên. Mã mới hoạt động. Thiếu mã, mã cũ, sai nguồn hoặc sai phiên đều bị chặn trước khi ghi hoặc dựng PDF. |
+| 1.7 | Webhook · mục 3 | Giả lập tác vụ lỗi đã chờ gửi lại, đổi đích hoặc tắt webhook rồi bật required. Không gửi ra ngoài, không ghi nội dung công việc hay header vào log. Xác minh off vẫn đúng hành vi CE. |
+| 2.1 | Cấp lại địa chỉ · mục 2 | Email cũ với oid mới chỉ tạo tài khoản chờ mời. Từ chối chuyển cùng oid cho người khác khi đối soát. Lịch sử tác giả và quyền cũ không đổi chủ. |
+| 2.2 | Vai trò dự án · mục 2 | Thử đủ chín tổ hợp vai trò khi mời, liệt kê, nhận và thêm trực tiếp. Hạ Member xuống Guest sau khi mời làm Admin dự án thì lời mời không thể cấp quyền. |
+| 2.3 | Quyền gán loại · mục 0 | Thử Guest thông thường, Guest là Admin workspace, Admin ngoài dự án và việc bị ẩn. Đối chiếu cả hai chế độ trên cây, PATCH, sub-issues và chuyển bản nháp. |
+| 2.4 | Mã lỗi kho phiên · mục 1 | So sánh hết hạn thật với mất Redis và lỗi quyền đọc riêng của OAuth2 Proxy. Không chuyển tiếp khi lỗi. Phân biệt 401 với 503 và không tạo vòng lặp. |
+| 2.5 | Quản trị · mục 3 | Thử quản trị viên đã đối soát, người dùng SSO mới, Admin workspace, tài khoản vừa mất InstanceAdmin và cookie bị tráo. Chỉ đúng quản trị viên đã qua bước xác minh riêng được vào. |
