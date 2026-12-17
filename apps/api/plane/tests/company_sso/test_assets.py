@@ -74,7 +74,8 @@ def second_actor(actor, signed, verifier):
     return other, outsider
 
 
-def test_personal(actor, csrf_client, second_actor, settings):
+def test_personal(actor, csrf_client, second_actor, settings, workspace):
+    WorkspaceMember.objects.create(workspace=workspace, member=actor.user)
     path = "/api/assets/v2/user-assets/"
     url, target, complete = start(csrf_client, path, entity_type="USER_AVATAR")
     assert csrf_client.patch(complete).status_code == 403
@@ -218,3 +219,21 @@ def test_off_error_shape(csrf_client, accounts, scope):
     )
     assert response.status_code == 400
     assert response.json() == {"error": "Invalid entity type.", "status": False}
+
+
+def test_waiting_cannot_write_personal_assets(actor, csrf_client, workspace):
+    path = "/api/assets/v2/user-assets/"
+    data = {"type": "image/png", "name": "a.png", "size": 3, "entity_type": "USER_AVATAR"}
+    assert csrf_client.post(path, data, content_type="application/json").status_code == 403
+    assert not FileAsset.objects.filter(user=actor.user).exists()
+    member = WorkspaceMember.objects.create(workspace=workspace, member=actor.user)
+    _, target, complete = start(csrf_client, path, entity_type="USER_AVATAR")
+    membership = WorkspaceMember.objects.filter(pk=member.pk)
+    membership.update(is_active=False)
+    assert upload(csrf_client, target).status_code == 403
+    membership.update(is_active=True)
+    assert upload(csrf_client, target).status_code == 204
+    membership.update(is_active=False)
+    assert csrf_client.patch(complete).status_code == 403
+    assert csrf_client.delete(complete).status_code == 403
+    assert not FileAsset.objects.get(user=actor.user).is_uploaded

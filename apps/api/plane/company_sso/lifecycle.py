@@ -12,7 +12,7 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.response import Response
 
-from plane.db.models import Project, ProjectMember
+from plane.db.models import Project, ProjectMember, WorkspaceMember
 
 from .audit import audit_event
 from .errors import SSOError
@@ -125,6 +125,19 @@ def _lock_people(user_ids, actor):
     ):
         raise SSOError("ACCESS_DENIED", 403)
     return people
+
+
+def require_personal_write(actor: Identity, *, lock=False):
+    """Require at least one live workspace. Lock it for local DB mutations."""
+    memberships = WorkspaceMember.objects.using(DEFAULT_DB_ALIAS).filter(
+        member_id=actor.user_id, is_active=True, workspace__deleted_at=None
+    )
+    if lock:
+        _lock_people({actor.user_id}, actor)
+        memberships = memberships.select_for_update(of=("self",))
+    InvitationService(settings.SSO_CONFIG)._require_actor(actor)
+    if not memberships.exists():
+        raise SSOError("ACCESS_DENIED", 403)
 
 
 def _lock_scope(scope, user_ids, projects):

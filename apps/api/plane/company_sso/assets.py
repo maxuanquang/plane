@@ -19,7 +19,7 @@ from plane.settings.storage import S3Storage
 
 from .errors import SSOError
 from .guard import failure
-from .lifecycle import require_member, required
+from .lifecycle import require_member, require_personal_write, required
 from .models import Identity
 from .scopes import Scope, project_members, workspace_members
 
@@ -51,6 +51,8 @@ def _authorize(actor, asset, write):
     kind = asset.entity_type
     if kind in (T.USER_AVATAR, T.USER_COVER) or (not kind and not asset.workspace_id):
         check(not asset.workspace_id and (asset.user_id or asset.created_by_id) == uid)
+        if write:
+            require_personal_write(actor)
         return
     check(asset.workspace_id and not asset.user_id)
     workspace = asset.workspace_id
@@ -223,6 +225,8 @@ def asset_endpoint(handler):
                 if "project_id" in kwargs:
                     check(request.data.get("entity_type") != T.PROJECT_COVER)
                 with transaction.atomic():
+                    if "slug" not in kwargs:
+                        require_personal_write(actor, lock=True)
                     return handler(view, request, *args, **kwargs)
             if "issue_id" in kwargs and "pk" not in kwargs:
                 check(
@@ -246,6 +250,10 @@ def asset_endpoint(handler):
                     and (asset.storage_metadata or {}).get("received") == asset.size
                 )
                 check(not request.data)
+            if not asset.workspace_id:
+                with transaction.atomic():
+                    require_personal_write(actor, lock=True)
+                    return handler(view, request, *args, **kwargs)
             return handler(view, request, *args, **kwargs)
         except SSOError as exc:
             return failure(exc, request)
