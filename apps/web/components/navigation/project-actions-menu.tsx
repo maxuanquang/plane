@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { companySession } from "@/services/company-sso.service";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -63,7 +64,7 @@ export function ProjectActionsMenu({
         />
         <MenuContent side="bottom" align="start">
           {/* Publish project settings */}
-          {isAdmin && (
+          {!companySession && isAdmin && (
             <MenuItem icon={<Icon icon={ShareAltOutline} />} label={t("publish_project")} onClick={onPublishModal} />
           )}
           <MenuItem icon={<Icon icon={LinkOutline} />} label={t("copy_link")} onClick={onCopyText} />

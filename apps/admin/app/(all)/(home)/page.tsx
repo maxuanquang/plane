@@ -17,7 +17,7 @@ import { InstanceSignInForm } from "./sign-in-form";
 
 function HomePage() {
   // store hooks
-  const { instance, error } = useInstance();
+  const { instance, config, error } = useInstance();
 
   // if instance is not fetched, show loading
   if (!instance && !error) {
@@ -33,12 +33,11 @@ function HomePage() {
     return <InstanceFailureView />;
   }
 
-  // if instance is fetched and setup is not done, show setup form
-  if (instance && !instance?.is_setup_done) {
+  // Required SSO only supports sign-in for pre-linked administrators.
+  if (!config?.sso_required && instance && !instance.is_setup_done) {
     return <InstanceSetupForm />;
   }
 
-  // if instance is fetched and setup is done, show sign in form
   return <InstanceSignInForm />;
 }
 

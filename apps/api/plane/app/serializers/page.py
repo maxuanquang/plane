@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 # Third party imports
+from django.conf import settings
 from rest_framework import serializers
 import base64
 
@@ -202,6 +203,13 @@ class PageBinaryUpdateSerializer(serializers.Serializer):
     description_html = serializers.CharField(required=False, allow_blank=True)
     description_json = serializers.JSONField(required=False, allow_null=True)
 
+    def get_fields(self):
+        fields = super().get_fields()
+        if settings.SSO_CONFIG.mode == "required":
+            # A Yjs transaction may change the title and content together.
+            fields["name"] = PageDetailSerializer().get_fields()["name"]
+        return fields
+
     def validate_description_binary(self, value):
         """Validate the base64-encoded binary data"""
         if not value:
@@ -246,5 +254,14 @@ class PageBinaryUpdateSerializer(serializers.Serializer):
         if "description_json" in validated_data:
             instance.description_json = validated_data.get("description_json")
 
-        instance.save()
+        if settings.SSO_CONFIG.mode == "required":
+            if "name" in validated_data:
+                instance.name = validated_data["name"]
+            # One SQL UPDATE for all validated fields, without overwriting unrelated properties.
+            fields = set(validated_data) | {"updated_at", "updated_by"}
+            if "description_html" in fields:
+                fields.add("description_stripped")
+            instance.save(update_fields=fields)
+        else:
+            instance.save()
         return instance

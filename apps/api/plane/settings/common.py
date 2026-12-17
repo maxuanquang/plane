@@ -21,7 +21,10 @@ from corsheaders.defaults import default_headers
 
 
 # Module imports
+from plane.company_sso.config import SSOConfig
 from plane.utils.url import is_valid_url
+
+SSO_CONFIG = SSOConfig.from_env(os.environ)
 
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -106,6 +109,7 @@ INSTALLED_APPS = [
     "plane.space",
     "plane.bgtasks",
     "plane.db",
+    "plane.company_sso.apps.CompanySSOConfig",
     "plane.utils",
     "plane.web",
     "plane.middleware",
@@ -125,8 +129,9 @@ MIDDLEWARE = [
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "plane.authentication.middleware.session.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
-    "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "plane.company_sso.guard.SessionGuard",
+    "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "crum.CurrentRequestUserMiddleware",
     "django.middleware.gzip.GZipMiddleware",
@@ -462,9 +467,12 @@ ADMIN_SESSION_COOKIE_NAME = "admin-session-id"
 ADMIN_SESSION_COOKIE_AGE = int(os.environ.get("ADMIN_SESSION_COOKIE_AGE", 3600))
 
 # CSRF cookies
+if SSO_CONFIG.mode == "required":
+    SESSION_COOKIE_SECURE = True
+    SESSION_SAVE_EVERY_REQUEST = False
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 CSRF_COOKIE_HTTPONLY = True
-CSRF_TRUSTED_ORIGINS = cors_allowed_origins
+CSRF_TRUSTED_ORIGINS = [SSO_CONFIG.web_url] if SSO_CONFIG.mode == "required" else cors_allowed_origins
 CSRF_COOKIE_DOMAIN = os.environ.get("COOKIE_DOMAIN", None)
 CSRF_FAILURE_VIEW = "plane.authentication.views.common.csrf_failure"
 

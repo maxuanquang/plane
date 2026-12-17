@@ -1,26 +1,48 @@
+(public_off) {
+	redir /spaces /spaces/ permanent
+	reverse_proxy /spaces/* space:3000
+	reverse_proxy /{$BUCKET_NAME}/* plane-minio:9000
+	reverse_proxy /{$BUCKET_NAME} plane-minio:9000
+}
+
+(public_required) {
+	@blocked path /spaces /spaces/* /api/public /api/public/* /{$BUCKET_NAME} /{$BUCKET_NAME}/* /api/workspaces/*/projects/*/project-deploy-boards /api/workspaces/*/projects/*/project-deploy-boards/*
+	header @blocked Cache-Control "private, no-store"
+	respond @blocked 403
+}
+
+# Only matching release modes resolve. Standalone CE still defaults to off.
+(mode_ce_unset) {
+	import public_off
+}
+(mode_ce_off) {
+	import public_off
+}
+(mode_ce_required) {
+	import public_required
+}
+(mode_off_off) {
+	import public_off
+}
+(mode_required_required) {
+	import public_required
+}
+
 (plane_proxy) {
 	request_body {
 		max_size {$FILE_SIZE_LIMIT}
 	}
 
-  redir /spaces /spaces/ permanent
-	reverse_proxy /spaces/* space:3000
-
-  redir /god-mode /god-mode/ permanent
-	reverse_proxy /god-mode/* admin:3000
-	
-	reverse_proxy /live/* live:3000
-
-	reverse_proxy /api/* api:8000
-
-	reverse_proxy /auth/* api:8000
-
-	reverse_proxy /static/* api:8000
-
-	reverse_proxy /{$BUCKET_NAME}/* plane-minio:9000
-	reverse_proxy /{$BUCKET_NAME} plane-minio:9000
-
-	reverse_proxy /* web:3000
+	route {
+		import mode_{$SSO_EXPECTED_MODE:ce}_{$SSO_MODE:unset}
+		redir /god-mode /god-mode/ permanent
+		reverse_proxy /god-mode/* admin:3000
+		reverse_proxy /live/* live:3000
+		reverse_proxy /api/* api:8000
+		reverse_proxy /auth/* api:8000
+		reverse_proxy /static/* api:8000
+		reverse_proxy /* web:3000
+	}
 }
 
 {

@@ -11,7 +11,7 @@ from unittest import mock
 import pytest
 from rest_framework.test import APIClient
 
-from plane.db.models import DeployBoard, FileAsset, Project
+from plane.db.models import DeployBoard, FileAsset, Issue, Project
 
 
 @pytest.mark.contract
@@ -81,10 +81,17 @@ def test_spaces_asset_disposition_follows_allow_list(
         is_uploaded=True,
     )
 
+    path = f"/api/public/assets/v2/anchor/{deploy_board.anchor}/{asset.id}/"
     with mock.patch("plane.settings.storage.boto3") as mock_boto3:
         s3_client = mock_boto3.client.return_value
         s3_client.generate_presigned_url.return_value = "https://signed.example/description"
-        response = APIClient().get(f"/api/public/assets/v2/anchor/{deploy_board.anchor}/{asset.id}/")
+
+        # The board only exposes files attached to a visible issue.
+        assert APIClient().get(path).status_code == 404
+        s3_client.generate_presigned_url.assert_not_called()
+        asset.issue = Issue.objects.create(name="Board issue", workspace=workspace, project=project)
+        asset.save(update_fields=["issue"])
+        response = APIClient().get(path)
 
     assert response.status_code == 302
     params = s3_client.generate_presigned_url.call_args.kwargs["Params"]

@@ -13,6 +13,8 @@ import { InstanceNotReady, MaintenanceView } from "@/components/instance";
 // hooks
 import { useInstance } from "@/hooks/store/use-instance";
 
+import { CompanySession, SessionPrompt } from "./company-session";
+
 type TInstanceWrapper = {
   children: ReactNode;
 };
@@ -20,12 +22,12 @@ type TInstanceWrapper = {
 const InstanceWrapper = observer(function InstanceWrapper(props: TInstanceWrapper) {
   const { children } = props;
   // store
-  const { isLoading, instance, error, fetchInstanceInfo } = useInstance();
+  const { isLoading, config, instance, error, fetchInstanceInfo } = useInstance();
 
   const { isLoading: isInstanceSWRLoading, error: instanceSWRError } = useSWR(
     "INSTANCE_INFORMATION",
     async () => await fetchInstanceInfo(),
-    { revalidateOnFocus: false }
+    { revalidateOnFocus: false, revalidateOnReconnect: !config?.sso_required }
   );
 
   // loading state
@@ -36,6 +38,12 @@ const InstanceWrapper = observer(function InstanceWrapper(props: TInstanceWrappe
       </div>
     );
 
+  if (config?.sso_required) return <CompanySession>{children}</CompanySession>;
+  if (
+    (!instanceSWRError && !instance && !config) ||
+    /text\/html/i.test(instanceSWRError?.response?.headers?.["content-type"] ?? "")
+  )
+    return <SessionPrompt status="prompt" />;
   if (instanceSWRError) return <MaintenanceView />;
 
   // something went wrong while in the request

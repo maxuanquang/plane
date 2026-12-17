@@ -3,6 +3,7 @@
 # See the LICENSE file for details.
 
 # Third party imports
+from django.conf import settings
 from rest_framework import serializers
 
 # Module import
@@ -110,23 +111,21 @@ class UserMeSettingsSerializer(BaseSerializer):
         read_only_fields = fields
 
     def get_workspace(self, obj):
-        workspace_invites = WorkspaceMemberInvite.objects.filter(email=obj.email).count()
+        workspace_invites = (
+            {}
+            if settings.SSO_CONFIG.mode == "required"
+            else {"invites": WorkspaceMemberInvite.objects.filter(email=obj.email).count()}
+        )
 
         # profile
         profile = Profile.objects.get(user=obj)
-        if (
-            profile.last_workspace_id is not None
-            and Workspace.objects.filter(
-                pk=profile.last_workspace_id,
-                workspace_member__member=obj.id,
-                workspace_member__is_active=True,
-            ).exists()
-        ):
-            workspace = Workspace.objects.filter(
-                pk=profile.last_workspace_id,
-                workspace_member__member=obj.id,
-                workspace_member__is_active=True,
-            ).first()
+        workspaces = Workspace.objects.filter(
+            workspace_member__member_id=obj.id,
+            workspace_member__is_active=True,
+            workspace_member__deleted_at__isnull=True,
+        )
+        workspace = workspaces.filter(pk=profile.last_workspace_id).first() if profile.last_workspace_id else None
+        if workspace:
             logo_asset_url = workspace.logo_asset.asset_url if workspace.logo_asset is not None else ""
             return {
                 "last_workspace_id": profile.last_workspace_id,
@@ -135,20 +134,16 @@ class UserMeSettingsSerializer(BaseSerializer):
                 "last_workspace_logo": (logo_asset_url),
                 "fallback_workspace_id": profile.last_workspace_id,
                 "fallback_workspace_slug": (workspace.slug if workspace is not None else ""),
-                "invites": workspace_invites,
+                **workspace_invites,
             }
         else:
-            fallback_workspace = (
-                Workspace.objects.filter(workspace_member__member_id=obj.id, workspace_member__is_active=True)
-                .order_by("created_at")
-                .first()
-            )
+            fallback_workspace = workspaces.order_by("created_at", "id").first()
             return {
                 "last_workspace_id": None,
                 "last_workspace_slug": None,
                 "fallback_workspace_id": (fallback_workspace.id if fallback_workspace is not None else None),
                 "fallback_workspace_slug": (fallback_workspace.slug if fallback_workspace is not None else None),
-                "invites": workspace_invites,
+                **workspace_invites,
             }
 
 

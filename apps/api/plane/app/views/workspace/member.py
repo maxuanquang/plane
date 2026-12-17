@@ -12,6 +12,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import status
 from rest_framework.response import Response
 
+from plane.company_sso import lifecycle
 from plane.app.permissions import WorkspaceEntityPermission, allow_permission, ROLE
 
 # Module imports
@@ -93,6 +94,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
             serializer = WorkSpaceMemberSerializer(member, fields=("id", "member", "role"))
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    @lifecycle.membership_write("member")
     @allow_permission(allowed_roles=[ROLE.ADMIN], level="WORKSPACE")
     def partial_update(self, request, slug, pk):
         workspace_member = WorkspaceMember.objects.select_related("member", "member__avatar_asset").get(
@@ -138,6 +140,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
 
         return Response(WorkSpaceMemberSerializer(workspace_member).data, status=status.HTTP_200_OK)
 
+    @lifecycle.membership_write("member")
     @allow_permission(allowed_roles=[ROLE.ADMIN], level="WORKSPACE")
     def destroy(self, request, slug, pk):
         # Check the user role who is deleting the user
@@ -175,8 +178,12 @@ class WorkSpaceMemberViewSet(BaseViewSet):
             workspace__slug=slug, member_id=workspace_member.member_id, is_active=True
         ).update(is_active=False, updated_at=timezone.now())
 
+        if lifecycle.required():
+            Project.objects.filter(
+                workspace_id=workspace_member.workspace_id, project_lead_id=workspace_member.member_id
+            ).update(project_lead=None)
         workspace_member.is_active = False
-        workspace_member.save()
+        workspace_member.save(update_fields=["is_active", "updated_at", "updated_by"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @allow_permission(allowed_roles=[ROLE.ADMIN, ROLE.MEMBER, ROLE.GUEST], level="WORKSPACE")
@@ -188,6 +195,7 @@ class WorkSpaceMemberViewSet(BaseViewSet):
     )
     @invalidate_cache(path="/api/users/me/settings/")
     @invalidate_cache(path="api/users/me/workspaces/", user=False, multiple=True)
+    @lifecycle.membership_write("leave")
     def leave(self, request, slug):
         workspace_member = WorkspaceMember.objects.get(workspace__slug=slug, member=request.user, is_active=True)
 
@@ -217,16 +225,25 @@ class WorkSpaceMemberViewSet(BaseViewSet):
         ).update(is_active=False, updated_at=timezone.now())
 
         # # Deactivate the user
+        if lifecycle.required():
+            Project.objects.filter(
+                workspace_id=workspace_member.workspace_id, project_lead_id=workspace_member.member_id
+            ).update(project_lead=None)
         workspace_member.is_active = False
-        workspace_member.save()
+        workspace_member.save(update_fields=["is_active", "updated_at", "updated_by"])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class WorkspaceMemberUserViewsEndpoint(BaseAPIView):
     def post(self, request, slug):
-        workspace_member = WorkspaceMember.objects.get(workspace__slug=slug, member=request.user, is_active=True)
-        workspace_member.view_props = request.data.get("view_props", {})
-        workspace_member.save()
+        members = WorkspaceMember.objects.filter(workspace__slug=slug, member=request.user, is_active=True)
+        view_props = request.data.get("view_props", {})
+        if not lifecycle.required():
+            member = members.get()
+            member.view_props = view_props
+            member.save()
+        elif not members.update(view_props=view_props, updated_at=timezone.now(), updated_by=request.user):
+            return Response(status=status.HTTP_403_FORBIDDEN)
 
         return Response(status=status.HTTP_204_NO_CONTENT)
 

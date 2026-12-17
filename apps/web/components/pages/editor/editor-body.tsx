@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { observer } from "mobx-react";
 // plane imports
 import { LIVE_BASE_PATH, LIVE_BASE_URL } from "@plane/constants";
@@ -38,6 +38,7 @@ import { useRealtimePageEvents } from "@/hooks/use-realtime-page-events";
 import type { TExtendedEditorExtensionsConfig } from "@/hooks/pages";
 import type { EPageStoreType } from "@/hooks/store";
 import { useEditorFlagging } from "@/hooks/use-editor-flagging";
+import { companySession } from "@/services/company-sso.service";
 // store
 import type { TPageInstance } from "@/store/pages/base-page";
 // local imports
@@ -45,6 +46,8 @@ import { PageContentLoader } from "../loaders/page-content-loader";
 import { PageEditorHeaderRoot } from "./header";
 import { PageContentBrowser } from "./summary";
 import { EditorAIMenu } from "./ai/menu";
+
+const subscribeOff = () => () => {};
 
 export type TEditorBodyConfig = {
   fileHandler: TFileHandler;
@@ -220,6 +223,22 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
 
   const realtimeConfig = useMemo(() => buildRealtimeConfig(webhookConnectionParams), [webhookConnectionParams]);
 
+  const session = companySession;
+  const signal = useSyncExternalStore(session?.subscribe ?? subscribeOff, () => session?.editorSignal);
+  const userId = currentUser?.id ?? "";
+  const draftSession = useMemo(
+    () =>
+      session && signal
+        ? {
+            userId,
+            workspaceId,
+            signal,
+            verify: (docId: string) => session.verifyPage(signal, userId, workspaceSlug, projectId, docId),
+          }
+        : undefined,
+    [session, signal, userId, workspaceId, workspaceSlug, projectId]
+  );
+
   const userConfig = useMemo(
     () => ({
       id: currentUser?.id ?? "",
@@ -295,6 +314,7 @@ export const PageEditorBody = observer(function PageEditorBody(props: Props) {
               getMentionedEntityDetails: (id: string) => ({ display_name: getUserDetails(id)?.display_name ?? "" }),
             }}
             updatePageProperties={updatePageProperties}
+            draftSession={draftSession}
             realtimeConfig={realtimeConfig}
             serverHandler={serverHandler}
             user={userConfig}

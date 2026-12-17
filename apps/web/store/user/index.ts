@@ -14,6 +14,7 @@ import type { RootStore } from "@/store/root.store";
 import type { IUserPermissionStore } from "@/store/user/base-permissions.store";
 import { UserPermissionStore } from "@/store/user/base-permissions.store";
 // services
+import { companySession } from "@/services/company-sso.service";
 import { AuthService } from "@/services/auth.service";
 import { UserService } from "@/services/user.service";
 // stores
@@ -115,13 +116,16 @@ export class UserStore implements IUserStore {
         this.isLoading = true;
         this.error = undefined;
       });
+      const ticket = companySession?.ticket();
       const user = await this.userService.currentUser();
+      if (ticket) companySession?.verify(ticket);
       if (user && user?.id) {
         await Promise.all([
           this.userProfile.fetchUserProfile(),
           this.userSettings.fetchCurrentUserSettings(),
           this.store.workspaceRoot.fetchWorkspaces(),
         ]);
+        if (ticket) companySession?.verify(ticket);
         runInAction(() => {
           this.data = user;
           this.isLoading = false;
@@ -262,6 +266,7 @@ export class UserStore implements IUserStore {
    */
   signOut = async (): Promise<void> => {
     await this.authService.signOut(API_BASE_URL);
+    if (companySession) return;
     this.store.resetOnSignOut();
   };
 

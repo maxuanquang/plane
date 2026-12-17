@@ -37,6 +37,10 @@ const fetchDocument = async ({ context, documentName: pageId, instance }: FetchP
         pageDetails.name
       );
       if (convertedBinaryData) {
+        if (context.readOnly || (context.auth && (pageDetails.is_locked || pageDetails.archived_at))) {
+          return convertedBinaryData;
+        }
+        if (context.auth && context.checkAccess) await context.checkAccess();
         // save the converted binary data back to the database
         try {
           const { contentBinaryEncoded, contentHTML, contentJSON } = getAllDocumentFormatsFromDocumentEditorBinaryData(
@@ -50,6 +54,7 @@ const fetchDocument = async ({ context, documentName: pageId, instance }: FetchP
           };
           await service.updateDescriptionBinary(pageId, payload);
         } catch (e) {
+          if (context.auth) throw e;
           const error = new AppError(e);
           logger.error("Failed to save binary after first conversion from html:", error);
         }
@@ -62,6 +67,11 @@ const fetchDocument = async ({ context, documentName: pageId, instance }: FetchP
     const appError = new AppError(error, { context: { pageId } });
     logger.error("Error in fetching document", appError);
 
+    // Hocuspocus sends permission-denied on a failed load but leaves the socket open.
+    if (context.auth) {
+      context.closeSocket?.();
+      throw appError;
+    }
     // Broadcast error to frontend for user document types
     await broadcastError(instance, pageId, "Unable to load the page. Please try refreshing.", "fetch", context);
 
@@ -75,6 +85,7 @@ const storeDocument = async ({
   documentName: pageId,
   instance,
 }: StorePayloadWithContext) => {
+  if (context.auth) return; // Already persisted by beforeCompanyMessage.
   try {
     const service = getPageService(context.documentType, context);
     // convert binary data to all formats

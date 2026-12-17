@@ -26,7 +26,12 @@ export class CollaborationController {
     try {
       // Initialize the connection with Hocuspocus
       const markAuthenticated = guardUnauthenticatedSocket(ws);
-      this.hocusPocusServer.handleConnection(ws, req, { markAuthenticated });
+      const bindSocket = (watch: (close: () => void) => () => void) => {
+        if (ws.readyState !== ws.OPEN) throw new Error("Socket closed");
+        const stop = watch(() => ws.terminate());
+        ws.once("close", stop);
+      };
+      this.hocusPocusServer.handleConnection(ws, req, { markAuthenticated, bindSocket });
 
       // Set up error handling for the connection
       ws.on("error", (error: Error) => {

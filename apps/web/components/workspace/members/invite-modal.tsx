@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import { companySession } from "@/services/company-sso.service";
+import { ManageInvitations } from "@/components/company-sso/manage";
 import React from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -24,9 +26,16 @@ export type TSendWorkspaceInvitationModalProps = {
   onSubmit: (data: IWorkspaceBulkInviteFormData) => Promise<void> | undefined;
 };
 
-export const SendWorkspaceInvitationModal = observer(function SendWorkspaceInvitationModal(
-  props: TSendWorkspaceInvitationModalProps
-) {
+export function SendWorkspaceInvitationModal(props: TSendWorkspaceInvitationModalProps) {
+  const { workspaceSlug } = useParams();
+  const scope = { workspaceSlug: String(workspaceSlug) };
+  if (companySession)
+    return props.isOpen ? (
+      <ManageInvitations key={JSON.stringify(scope)} scope={scope} onClose={props.onClose} />
+    ) : null;
+  return <LegacyModal {...props} />;
+}
+const LegacyModal = observer(function LegacySendWorkspaceInvitationModal(props: TSendWorkspaceInvitationModalProps) {
   const { isOpen, onClose, onSubmit } = props;
   // store hooks
   const { t } = useTranslation();

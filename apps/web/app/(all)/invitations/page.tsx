@@ -4,6 +4,8 @@
  * See the LICENSE file for details.
  */
 
+import { companySession } from "@/services/company-sso.service";
+import { CompanyInvitations } from "@/components/company-sso/invitations";
 import { useState } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
@@ -204,4 +206,7 @@ function UserInvitationsPage() {
   );
 }
 
-export default observer(UserInvitationsPage);
+const LegacyPage = observer(UserInvitationsPage);
+export default function InvitationsPage() {
+  return companySession ? <CompanyInvitations /> : <LegacyPage />;
+}

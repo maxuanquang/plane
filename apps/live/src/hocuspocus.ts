@@ -11,6 +11,7 @@ import { env } from "@/env";
 // extensions
 import { getExtensions } from "@/extensions";
 // lib
+import { beforeCompanyMessage } from "@/lib/company-write";
 import { onAuthenticate } from "@/lib/auth";
 import { onStateless } from "@/lib/stateless";
 
@@ -45,6 +46,7 @@ export class HocusPocusServerManager {
     this.server = new Hocuspocus({
       name: this.serverName,
       onAuthenticate,
+      ...(env.SSO_MODE === "required" ? { beforeHandleMessage: beforeCompanyMessage } : {}),
       onStateless,
       extensions: getExtensions(),
       debounce: 10000,

@@ -15,6 +15,11 @@ from django.utils.http import http_date
 from plane.authentication.utils.login import ADMIN_SESSION_KEY
 
 
+def cookie_for(path: str) -> str:
+    admin = path.startswith("/api/instances/") if settings.SSO_CONFIG.mode == "required" else "instances" in path
+    return settings.ADMIN_SESSION_COOKIE_NAME if admin else settings.SESSION_COOKIE_NAME
+
+
 class SessionMiddleware(MiddlewareMixin):
     def __init__(self, get_response):
         super().__init__(get_response)
@@ -22,7 +27,7 @@ class SessionMiddleware(MiddlewareMixin):
         self.SessionStore = engine.SessionStore
 
     def process_request(self, request):
-        if "instances" in request.path:
+        if cookie_for(request.path) == settings.ADMIN_SESSION_COOKIE_NAME:
             session_key = request.COOKIES.get(settings.ADMIN_SESSION_COOKIE_NAME)
             session = self.SessionStore(session_key)
             # The cookie name alone proves nothing: an app session's key sent as the admin cookie would
@@ -48,7 +53,7 @@ class SessionMiddleware(MiddlewareMixin):
             return response
         # First check if we need to delete this cookie.
         # The session should be deleted only if the session is entirely empty.
-        is_admin_path = "instances" in request.path
+        is_admin_path = cookie_for(request.path) == settings.ADMIN_SESSION_COOKIE_NAME
         cookie_name = settings.ADMIN_SESSION_COOKIE_NAME if is_admin_path else settings.SESSION_COOKIE_NAME
 
         if cookie_name in request.COOKIES and empty:
@@ -79,7 +84,8 @@ class SessionMiddleware(MiddlewareMixin):
                 # Save the session data and refresh the client cookie.
                 if response.status_code < 500:
                     try:
-                        request.session.save()
+                        if not getattr(request, "sso_session_saved", False):
+                            request.session.save()
                     except UpdateError:
                         raise SessionInterrupted(
                             "The request's session was deleted before the "
@@ -93,7 +99,7 @@ class SessionMiddleware(MiddlewareMixin):
                         expires=expires,
                         domain=settings.SESSION_COOKIE_DOMAIN,
                         path=settings.SESSION_COOKIE_PATH,
-                        secure=settings.SESSION_COOKIE_SECURE or None,
+                        secure=settings.SSO_CONFIG.mode == "required" or settings.SESSION_COOKIE_SECURE or None,
                         httponly=settings.SESSION_COOKIE_HTTPONLY or None,
                         samesite=settings.SESSION_COOKIE_SAMESITE,
                     )
