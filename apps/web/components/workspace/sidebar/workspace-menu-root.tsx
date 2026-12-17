@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { companySession } from "@/services/company-sso.service";
 import { useState, useEffect } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
@@ -172,7 +173,7 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
           )}
           <div className="shrink-0">
             <MenuSeparator />
-            {!isWorkspaceCreationDisabled && (
+            {!companySession && !isWorkspaceCreationDisabled && (
               <MenuItem
                 icon={<Icon icon={PlusCircleOutline} />}
                 label={t("create_workspace")}
@@ -181,7 +182,7 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
             )}
             <MenuItem
               icon={<Icon icon={MailsOutline} />}
-              label={t("workspace_invites")}
+              label={companySession ? t("invitations") : t("workspace_invites")}
               render={<Link href="/invitations" className="min-h-8" />}
               onClick={handleItemClick}
             />

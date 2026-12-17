@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { companySession } from "@/services/company-sso.service";
 import { useState } from "react";
 import { observer } from "mobx-react";
 // plane imports
@@ -103,7 +104,7 @@ export const ProjectMemberList = observer(function ProjectMemberList(props: TPro
               variant="primary"
               size="md"
               stretch="auto"
-              label={t("add_member")}
+              label={companySession ? t("common.invite") : t("add_member")}
               onClick={() => {
                 setInviteModal(true);
               }}

@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { companySession } from "@/services/company-sso.service";
 import { useEffect, useState } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
@@ -63,7 +64,10 @@ const VIEW_OPTIONS: TViewOption[] = [
   { key: "kanban", label: "Kanban" },
 ];
 
-export const PublishProjectModal = observer(function PublishProjectModal(props: Props) {
+export function PublishProjectModal(props: Props) {
+  return companySession ? null : <LegacyPublishModal {...props} />;
+}
+const LegacyPublishModal = observer(function LegacyPublishProjectModal(props: Props) {
   const { isOpen, onClose, projectId } = props;
   // states
   const [isUnPublishing, setIsUnPublishing] = useState(false);

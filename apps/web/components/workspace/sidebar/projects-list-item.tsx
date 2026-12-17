@@ -4,6 +4,7 @@
  * See the LICENSE file for details.
  */
 
+import { companySession } from "@/services/company-sso.service";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/combine";
 import { draggable, dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element/adapter";
@@ -394,7 +395,7 @@ export const SidebarProjectsListItem = observer(function SidebarProjectsListItem
                     <MenuContent side="bottom" align="start">
                       {/* TODO: Removed is_favorite logic due to the optimization in projects API */}
                       {/* publish project settings */}
-                      {isAdmin && (
+                      {!companySession && isAdmin && (
                         <MenuItem
                           icon={<Icon icon={ShareAltOutline} />}
                           label={t("publish_project")}
