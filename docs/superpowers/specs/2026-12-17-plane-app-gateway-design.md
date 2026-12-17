@@ -16,7 +16,7 @@ Dùng chung cách cấp quyền ứng dụng qua Microsoft Entra ID, bỏ kiểm
 
 Phạm vi gồm đường vào web, quản trị, API, tệp, cộng tác Live, xuất PDF, phiên, lời mời và thu hồi. Không chuyển ứng dụng khác, đổi cấu hình SSH, sửa tích hợp Microsoft dùng chung của Cloudflare, thay giao diện công việc, tự đồng bộ danh bạ hay cấp quyền quản trị từ vai trò Entra. Không dùng nhóm trả phí, email OTP hoặc liên kết công khai để thay vai trò. Chưa cho phép mở quyền nhân viên, merge hay triển khai trong lần duyệt tài liệu này.
 
-**Phạm vi đã thu gọn.** Microsoft Entra quản lý quyền vào ứng dụng. Plane chỉ khóa cục bộ những danh tính đã liên kết. Không lập danh sách chặn riêng hoặc đồng bộ lệnh khóa tới gateway. Giữ nguyên webhook của Plane Community tại PR #1. Việc phát triển, tùy chỉnh và cấu hình webhook nằm ngoài phạm vi SSO.
+**Phạm vi đã thu gọn.** Microsoft Entra quản lý quyền vào ứng dụng. Plane chỉ khóa cục bộ những danh tính đã liên kết. Không lập danh sách chặn riêng hoặc đồng bộ lệnh khóa tới gateway. Giữ nguyên webhook của Plane Community tại PR #1. Việc phát triển, tùy chỉnh và cấu hình webhook nằm ngoài phạm vi SSO. Live dùng cơ chế gộp và lưu tài liệu của PR #1. Đăng nhập dùng luồng OIDC của App Gateway, không điều phối các lượt đăng nhập giữa các tab.
 
 ### Vì sao bắt đầu từ PR #1
 
@@ -48,7 +48,7 @@ Mốc đối chiếu gồm Plane `preview@4832afa` sau khi hợp nhất tài li�
 | Đã là thành viên | Giữ nguyên ID, lịch sử, quyền và đường dẫn hợp lệ. Chỉ được tự tham gia dự án Public trong workspace đã có quyền theo quy tắc hiện hành. |
 | Đổi tài khoản, thay UPN hoặc trùng email | Khóa giao diện cũ. Khi cần đối soát, hiện mã tra cứu cho quản trị viên. Không chuyển quyền bằng so khớp email. |
 | Hết phiên khi đang sửa | Dừng ghi, báo “Phiên đã hết hạn. Đăng nhập lại để tiếp tục”. Cảnh báo nếu còn thay đổi chưa đồng bộ. Không tự phát lại thao tác ghi. |
-| Đăng nhập cùng lúc ở hai tab | Một lần đăng nhập thắng. Tab còn lại dừng và yêu cầu tải lại, không thay cookie của phiên thắng. |
+| Nhiều tab cùng đăng nhập | Trình duyệt dùng cookie hiện hành. Khi phát hiện đổi phiên hoặc đổi người, tab cũ dừng gửi, bỏ dữ liệu cục bộ của phiên cũ và tải lại theo phiên hiện hành. |
 | Dịch vụ phiên gặp sự cố | Dừng truy cập, báo tạm thời không xác minh được phiên. Người dùng có thể thử lại, không bị chuyển về Microsoft liên tục. |
 | Đã gỡ vai trò trước lần đăng nhập đầu tiên | Khi Entra đã ngừng cấp vai trò và các vé cũ hết hiệu lực, gateway từ chối. Trong thời gian cập nhật quyền, người có vé hợp lệ vẫn có thể tạo tài khoản Plane. Họ vẫn cần được mời và chấp nhận lời mời để vào workspace. |
 
@@ -73,12 +73,12 @@ flowchart LR
   O --> E[Microsoft Entra ID]
   V -->|Khóa xác minh| E
   O --> R[(Redis riêng cho Plane)]
-  V -->|Phiên và lượt đăng nhập| R
+  V -->|Kiểm tra phiên| R
   G -->|Yêu cầu đã kiểm tra| C[Caddy nội bộ]
   C --> W[Web và Admin]
   C --> A[Plane API]
   C --> L[Live và PDF]
-  L -->|Xác minh trước khi gộp thay đổi và xuất PDF| A
+  L -->|Quyền trang khi kết nối, kiểm tra định kỳ và xuất PDF| A
   A -->|mTLS nội bộ| V
   A --> D[(PostgreSQL)]
   A --> F[Kho tệp riêng]
@@ -96,11 +96,13 @@ flowchart LR
 
 | Thành phần | Điều kiện phải bảo đảm |
 | --- | --- |
-| Gateway và Redis | Xác minh vai trò Plane trong token đã kiểm chứng. Mỗi lượt đăng nhập giữa các tab chỉ có một phiên thắng. Lỗi kho phiên phải dừng truy cập. |
+| Gateway và Redis | Xác minh vai trò Plane trong token và kiểm tra riêng từng vé. Lỗi kho phiên phải dừng truy cập. |
 | Plane API và PostgreSQL | Kiểm tra trạng thái tài khoản, liên kết, phiên bản và quyền trên DB chính. Áp dụng khóa cục bộ khi đã có Identity. Không cho phép lần lưu tùy chọn khôi phục vai trò cũ. |
 | Web và Admin | Lấy mã CSRF mới sau khi xoay phiên, ngừng gửi yêu cầu cũ khi đổi người. Tách quyền quản trị hệ thống, workspace và dự án. |
-| Live và PDF | Xác minh theo người gửi trước khi thay đổi trạng thái chung hoặc phát cho người khác. Kiểm tra CSRF của yêu cầu xuất PDF tại API trước khi dựng tệp. |
+| Live và PDF | Kiểm tra phiên và quyền trang khi mở kết nối và định kỳ. Giữ cách gộp, đồng bộ tiêu đề và lưu trang của CE. Kiểm tra CSRF và quyền xuất PDF trước khi dựng tệp. |
 | Worker | Kiểm tra quyền và địa chỉ trước khi gửi thư mời SSO. Không thay đổi luồng webhook của CE. |
+
+**Giới hạn của thiết kế.** Khi thu hồi quyền, kết nối Live có thể tiếp tục nhận thay đổi cho đến lần kiểm tra kế tiếp, tối đa 60 giây hoặc sớm hơn nếu phiên hết hạn. Thay đổi đã gộp có thể được lưu cùng nội dung của người khác. Khi nhiều tab đăng nhập đồng thời, từng lượt hợp lệ có thể tạo phiên riêng. Việc trình duyệt nhận cookie mới không tự thu hồi phiên khác trên máy chủ.
 
 ### Tương thích ngược có thể kiểm chứng
 
@@ -136,7 +138,7 @@ Tất cả là yêu cầu kiểm thử cho bản triển khai tương lai. Chưa
 | Nền mã | Xác minh commit khởi điểm và danh sách thay đổi so với PR #1. Đối chiếu cả 180 đường dẫn PR #3 trong kết quả tích hợp. Không còn mã xác thực Access cũ. Kiểm tra cây, độ sâu, loại công việc và quyền cấu hình trong cả hai chế độ. |
 | Tương thích | Chạy kiểm thử gateway mặc định và Excel khi tắt và bật cấu hình Plane. Thử ma trận trên, nhiều role theo thứ tự khác, tên gần giống, logout hai chiều, chủ dữ liệu cũ, SSH và ứng dụng ngoài gateway. Đối chiếu cấu hình đã render và từng header. |
 | Danh tính | Token thật của môi trường thử đúng phiên bản, sai issuer/audience/nonce/role/tenant, khóa đổi, tài khoản không có mail, UPN đổi, email tái cấp, trùng ID, hai tab đăng nhập đồng thời. Không rò token ở callback, lỗi, log hay upstream. |
-| Phân quyền | Chạy lại cả 14 trường hợp ở [mục 8 đặc tả cũ](2026-12-17-microsoft-sso-design.md), thay nhóm bằng role và JWT Access bằng phiên gateway. Giữ nguyên yêu cầu về workspace, dự án, lời mời, tệp, tác vụ, tranh chấp đồng thời và quản trị. |
+| Phân quyền | Dùng 14 trường hợp ở [mục 8 đặc tả cũ](2026-12-17-microsoft-sso-design.md) làm cơ sở. Thay nhóm bằng role và JWT Access bằng phiên gateway. Giữ nguyên yêu cầu về workspace, dự án, lời mời, tệp, tác vụ, tranh chấp đồng thời và quản trị. Với Live và nhiều tab, áp dụng phạm vi ở mục 6. |
 | Phiên | Thử hết hạn khi đang gõ, đăng xuất chậm, đổi người giữa hai tab, offline, mất Redis, hết hạn chứng thư, lỗi DNS, timeout, thu hồi khi mở Live, PDF có ảnh và tải tệp. Đo từ lúc khóa cục bộ đến yêu cầu kế tiếp và đóng Live trong 60 giây. |
 | Thu hồi Entra | Thử bỏ role, khóa tài khoản, thu hồi phiên Microsoft riêng biệt. Đo đến khi yêu cầu cũ và xác thực lại đều bị từ chối. Mục tiêu kiểm thử là từ chối cả hai trong 15 phút sau khi gỡ vai trò hoặc khóa tài khoản. Nếu vượt mức thì chưa mở rộng. Giới hạn 10 phút của từng vé không bảo đảm thời gian thu hồi tổng thể vì có thể phát sinh vé mới trong lúc Entra cập nhật quyền. Thu hồi phiên Microsoft đơn thuần có thể vẫn cho phép đăng nhập mới khi người đó còn quyền. |
 | Nâng cấp và hồi phục | Cài mới, nâng cấp từ DB PR #1 chưa có SSO và DB PR #3 đã có dữ liệu, CE tắt SSO, đổi phiên bản CE, route chưa xét, diễn tập quay lui và so dữ liệu theo ID. Thử lưu, tải, tải lại, truy cập chéo và gián đoạn mạng. |
@@ -146,15 +148,15 @@ Người triển khai chọn thư viện, cấu trúc mã nội bộ, cách đó
 
 ## 6. Đối chiếu 12 phát hiện sau rà soát
 
-Mã ở cột đầu tương ứng với số mục trong báo cáo ngày 17/12. R1.4 ghi nhận giới hạn thu hồi quyền. R1.7 chỉ yêu cầu đối chiếu phạm vi và kiểm tra thủ công trước khi chuyển. Các ca thử hệ thống chạy trên Ubuntu. Các ca này bổ sung cho mục 5, chưa phải kết quả chạy thử. Trong [LLD](2026-12-17-plane-app-gateway-lld.md), tìm mã có tiền tố R, ví dụ `R1.1`.
+Mã ở cột đầu tương ứng với số mục trong báo cáo ngày 17/12. R1.2 và R1.5 ghi nhận hai cơ chế đã bỏ và phạm vi kiểm tra còn lại. R1.4 ghi nhận giới hạn thu hồi quyền. R1.7 chỉ yêu cầu đối chiếu phạm vi và kiểm tra thủ công trước khi chuyển. Các ca thử hệ thống chạy trên Ubuntu. Các ca này bổ sung cho mục 5, chưa phải kết quả chạy thử. Trong [LLD](2026-12-17-plane-app-gateway-lld.md), tìm mã có tiền tố R, ví dụ `R1.1`.
 
 | Mục | Nội dung và vị trí trong LLD | Tình huống và kết quả bắt buộc |
 | --- | --- | --- |
 | 1.1 | Lưu tùy chọn · mục 2 | Dừng giữa lúc đọc và ghi, hạ quyền hoặc gỡ thành viên ở giao dịch khác. Không khôi phục role hay is_active ở workspace hoặc dự án. Lệnh tái kích hoạt theo email bị chặn. |
-| 1.2 | Cộng tác · mục 3 | A và B sửa cùng trang trong 10 giây. Thu hồi quyền A trước khi nhận thay đổi của A. Máy B, tiêu đề và DB chỉ nhận phần hợp lệ. Thử cả lỗi ghi và gửi lại sau mất kết nối. |
+| 1.2 | Live · mục 3 | Hai người cùng sửa nội dung và tiêu đề, lưu rồi tải lại theo cơ chế CE. Thử mất quyền khi đang mở trang. Đo thời gian đóng kết nối và kiểm tra không thể kết nối lại khi thiếu quyền. |
 | 1.3 | Thời điểm buộc đăng nhập lại · mục 2 | Đồng hồ Entra nhanh 20 giây, khóa rồi mở sau 5 giây. Xóa cookie Django, gọi initial bằng vé cũ. Từ chối tại mốc 0 và +30 giây. Thử vé mới ở +31 giây, cùng các điều kiện khác hợp lệ. Kiểm cả Web, Admin và Live. |
 | 1.4 | Thu hồi qua Entra · mục 2 và 3 | Thử gỡ vai trò trước lần đầu và giữa lúc đăng nhập. Đo đến khi cả vé cũ và lần đăng nhập mới đều bị từ chối. Nếu tài khoản đã được tạo trong thời gian chờ, xác nhận không tự gia nhập workspace và kiểm tra khóa cục bộ sau đối soát. |
-| 1.5 | Hai tab · mục 1, mục 2 | Hai tab chưa có cookie, hai tài khoản, đảo thứ tự callback và phản hồi. Chỉ một phiên thắng, tab thua không sửa cookie. Kiểm tra Live và đăng xuất, giữ nguyên thiết bị khác. |
+| 1.5 | Phiên trên nhiều tab · mục 1 và 3 | Mở nhiều tab, thử cùng và khác tài khoản. Kiểm tra từng phiên theo cookie hiện hành, dừng giao diện cũ khi nhận ra đổi người. Không tự gửi lại thao tác của người trước. |
 | 1.6 | CSRF · mục 3 | Tải dòng cây, gán loại, ghi từ Admin và xuất PDF sau khi đăng nhập và xoay phiên. Mã mới hoạt động. Thiếu mã, mã cũ, sai nguồn hoặc sai phiên đều bị chặn trước khi ghi hoặc dựng PDF. |
 | 1.7 | Webhook ngoài phạm vi · mục 3 | Đối chiếu với PR #1 để xác nhận không thêm thay đổi dành riêng cho webhook. Kiểm tra thủ công cấu hình và các tác vụ đang chờ trước khi chuyển. |
 | 2.1 | Cấp lại địa chỉ · mục 2 | Email cũ với oid mới chỉ tạo tài khoản chờ mời. Từ chối chuyển cùng oid cho người khác khi đối soát. Lịch sử tác giả và quyền cũ không đổi chủ. |

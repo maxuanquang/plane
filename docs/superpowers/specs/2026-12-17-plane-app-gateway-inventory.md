@@ -25,14 +25,14 @@ Theo `git diff --name-status bc2bcda..9140d3b`, PR #3 thêm 65 tệp (A) và s�
 | Nhóm | Số tệp | Quy tắc |
 | --- | ---: | --- |
 | Migration đã phát hành | 1 | Sao chép nguyên tệp 0001 từ commit đã ghim. Xác minh SHA-256 trong LLD. Đây là ngoại lệ duy nhất. |
-| Loại khỏi bản mới | 2 | Không tạo lại bộ xác minh Cloudflare Access hay bài kiểm thử JWT cũ. Kiểm tra sự từ chối của đường cũ trong bộ kiểm thử gateway mới. |
+| Loại khỏi bản mới | 3 | Không tạo lại bộ xác minh Cloudflare Access hay bài kiểm thử JWT cũ. Không đưa bộ xử lý riêng từng thay đổi Live vào bản mới. Kiểm tra sự từ chối của đường cũ trong bộ kiểm thử gateway mới. |
 | Kiểm chứng phát hành | 2 | Bỏ hướng dẫn và script kiểm chứng dành cho Access khỏi bản phát hành. Viết tài liệu và kiểm tra mới cho gateway, không yêu cầu mở lại cổng Caddy. |
 | Kiểm thử mới | 18 | Chỉ dùng hành vi cũ làm đối chứng. Viết bộ kiểm thử độc lập theo đặc tả B, gồm cả các trường hợp trước đây không có gateway. |
-| Mã mới | 42 | Không nhập tệp bổ sung từ PR #3. Xây các chức năng cần thiết trong mô-đun riêng. Tên đường dẫn có thể trùng theo quy ước của framework. |
+| Mã mới | 41 | Không nhập tệp bổ sung từ PR #3. Xây các chức năng cần thiết trong mô-đun riêng. Tên đường dẫn có thể trùng theo quy ước của framework. |
 | Tạo lại tệp khóa | 2 | Tạo bằng công cụ của dự án từ đầu vào mới, giữ lịch sử migration và chỉ thay phụ thuộc khi có nhu cầu thực tế. |
 | Bản dịch | 22 | Bắt đầu từ bản dịch PR #1, thêm khóa phục vụ luồng mới và kiểm tra tính nhất quán giữa các ngôn ngữ. |
-| Kiểm soát bắt buộc | 10 | Chứng minh hành vi ở từng điểm dưới đây bằng kiểm thử. Ưu tiên mô-đun riêng, chỉ thay mã CE nếu không có điểm mở rộng phù hợp. |
-| Mã gốc PR #1 | 81 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
+| Kiểm soát bắt buộc | 7 | Chứng minh hành vi ở từng điểm dưới đây bằng kiểm thử. Ưu tiên mô-đun riêng, chỉ thay mã CE nếu không có điểm mở rộng phù hợp. |
+| Mã gốc PR #1 | 84 | Giữ nội dung tại PR #1 theo mặc định. Chỉ thêm phần cần cho B sau khi xác định điểm nối và kiểm thử. Không chép bản vá PR #3. |
 
 ### Các điểm nối cần đối chiếu sau rà soát
 
@@ -41,12 +41,13 @@ Các số trong bảng trỏ đến mục 6 của [đặc tả](2026-12-17-plane
 | Mục | Điểm nối | Ràng buộc khi viết mới |
 | --- | --- | --- |
 | 1.1 | `app/views/workspace/member.py`, `app/views/project/base.py`, `db/management/commands/reactivate_workspace_member.py` | Chỉ ghi cột tùy chọn sau kiểm tra lại quyền. Chặn kích hoạt theo email trong required. |
-| 1.2 | `hocuspocus.ts`, `extensions/database.ts`, `extensions/title-sync.ts` | Không cho cơ chế lưu trễ hoặc tiêu đề bỏ qua bước xác minh từng người gửi. |
 | 1.6 | `app/views/page/live.py`, `controllers/pdf-export.controller.ts` | Tách quyền đọc trang khỏi POST kiểm tra CSRF và quyền xuất PDF. |
 | 2.2 | `app/views/project/member.py` | Dùng cùng ma trận quyền khi thêm trực tiếp và khi mời. |
 | 2.5 | `license/api/views/admin.py` | Kiểm tra mật khẩu riêng, đúng vai trò và đúng liên kết. |
 
-Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các lớp HTTP của Web và Admin, `use-tree-source.ts`, `app/permissions/base.py`, `utils/issue_tree.py` và `app/views/issue/tree.py` cho 1.6 và 2.3. Ghi nhận riêng migration 0002 và quy tắc khóa, mở lại Identity đã tồn tại, cấp lại email (1.3, 1.4, 2.1). Phần điều phối tab và lỗi kho phiên (1.5, 2.4) thuộc cấu hình Plane của kho App Gateway. Không mang mã runtime PR #3 sang để đáp ứng các yêu cầu trên.
+Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các lớp HTTP của Web và Admin, `use-tree-source.ts`, `app/permissions/base.py`, `utils/issue_tree.py` và `app/views/issue/tree.py` cho 1.6 và 2.3. Ghi nhận riêng migration 0002 và quy tắc khóa, mở lại Identity đã tồn tại, cấp lại email (1.3, 1.4, 2.1). Kiểm tra lỗi kho phiên (2.4) trong cấu hình Plane của App Gateway. Không mang mã runtime PR #3 sang để đáp ứng các yêu cầu trên.
+
+**1.2 và 1.5 · Thu gọn phạm vi.** Giữ cách gộp và lưu tài liệu trong `hocuspocus.ts`, `extensions/database.ts` và `extensions/title-sync.ts` từ PR #1. Không dựng lại `lib/company-write.ts` của PR #3. Điểm nối Live còn lại phục vụ xác thực kết nối, kiểm tra phiên định kỳ, kiểm tra HTTP theo luồng CE và xuất PDF. Dùng OIDC và cookie sẵn có cho các tab, không thêm lớp điều phối đăng nhập. Khi phát hiện thay đổi danh tính, Web phải bỏ trạng thái cũ và tải lại.
 
 **1.7 · Ngoài phạm vi phát triển.** Giữ `apps/api/plane/bgtasks/webhook_task.py` theo PR #1. Đường dẫn này có trong bảng để đối chiếu lịch sử. Khi tích hợp, không giữ phần sửa riêng cho SSO từ PR #3. Chỉ kiểm tra thủ công cấu hình và tác vụ đang chờ trước khi chuyển.
 
@@ -152,13 +153,13 @@ Ngoài 180 đường dẫn cũ, đối chiếu `authentication/session.py`, các
 | M | `apps/live/src/controllers/collaboration.controller.ts` | Mã gốc PR #1 |
 | M | `apps/live/src/controllers/pdf-export.controller.ts` | Kiểm soát bắt buộc |
 | M | `apps/live/src/env.ts` | Mã gốc PR #1 |
-| M | `apps/live/src/extensions/database.ts` | Kiểm soát bắt buộc |
-| M | `apps/live/src/extensions/title-sync.ts` | Kiểm soát bắt buộc |
-| M | `apps/live/src/hocuspocus.ts` | Kiểm soát bắt buộc |
+| M | `apps/live/src/extensions/database.ts` | Mã gốc PR #1 |
+| M | `apps/live/src/extensions/title-sync.ts` | Mã gốc PR #1 |
+| M | `apps/live/src/hocuspocus.ts` | Mã gốc PR #1 |
 | M | `apps/live/src/lib/auth-middleware.ts` | Mã gốc PR #1 |
 | M | `apps/live/src/lib/auth.ts` | Mã gốc PR #1 |
 | A | `apps/live/src/lib/company-sso.ts` | Mã mới |
-| A | `apps/live/src/lib/company-write.ts` | Mã mới |
+| A | `apps/live/src/lib/company-write.ts` | Loại khỏi bản mới |
 | M | `apps/live/src/server.ts` | Mã gốc PR #1 |
 | M | `apps/live/src/services/api.service.ts` | Mã gốc PR #1 |
 | M | `apps/live/src/services/page/core.service.ts` | Mã gốc PR #1 |
