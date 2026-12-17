@@ -285,3 +285,29 @@ def test_restore_project_http(web, signed, accounts, project_scope):
     membership.update(role=20)
     assert write(web, path, {}, "delete").status_code == 204
     assert write(web, path, {}).status_code == 200
+
+
+def test_display_name_only(web, workspace):
+    assert write(web).status_code == 200
+    actor = Identity.objects.get()
+    path = "/api/users/me/"
+    change = {"display_name": "Mai"}
+    assert write(web, path, change, "patch").status_code == 403
+    membership = WorkspaceMember.objects.create(member=actor.user, workspace=workspace)
+    response = write(web, path, change, "patch")
+    assert response.status_code == 200
+    assert response.json()["display_name"] == "Mai"
+    for data in (
+        {},
+        {"display_name": " "},
+        {"display_name": 12},
+        {"display_name": "x" * 51},
+        {"display_name": "<x>"},
+        {"display_name": "Unsafe", "email": "b@corp.example"},
+        {"is_superuser": True},
+    ):
+        assert write(web, path, data, "patch").status_code == 400
+    WorkspaceMember.objects.filter(pk=membership.pk).update(is_active=False)
+    assert write(web, path, {"display_name": "New"}, "patch").status_code == 403
+    actor.user.refresh_from_db()
+    assert actor.user.display_name == "Mai" and actor.user.email == "a@corp.example"

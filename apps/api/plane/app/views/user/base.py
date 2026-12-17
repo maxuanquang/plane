@@ -7,6 +7,7 @@ import uuid
 import json
 import logging
 import secrets
+import re
 
 # Django imports
 from django.db import transaction
@@ -34,6 +35,8 @@ from plane.app.serializers import (
     UserSerializer,
 )
 from plane.app.views.base import BaseAPIView, BaseViewSet
+from plane.company_sso import lifecycle
+from plane.company_sso.errors import SSOError
 from plane.app.views.workspace.user import _visible_issues_q
 from plane.db.models import (
     Account,
@@ -99,7 +102,27 @@ class UserEndpoint(BaseViewSet):
         return Response({"is_instance_admin": is_admin}, status=status.HTTP_200_OK)
 
     def partial_update(self, request, *args, **kwargs):
-        return super().partial_update(request, *args, **kwargs)
+        if not lifecycle.required():
+            return super().partial_update(request, *args, **kwargs)
+        try:
+            with transaction.atomic(using="default"):
+                actor = request.sso_identity
+                lifecycle.require_personal_write(actor, lock=True)
+                data = request.data
+                if (
+                    not isinstance(data, dict)
+                    or set(data) != {"display_name"}
+                    or not isinstance(data["display_name"], str)
+                    or not re.fullmatch(r"[\w.-]{1,50}", data["display_name"])
+                ):
+                    raise SSOError("INVALID_REQUEST", 400)
+                User.objects.using("default").filter(pk=actor.user_id).update(
+                    display_name=data["display_name"], updated_at=timezone.now()
+                )
+                user = User.objects.using("default").get(pk=actor.user_id)
+                return Response(UserMeSerializer(user).data)
+        except SSOError as error:
+            return lifecycle.error_response(error)
 
     def _validate_new_email(self, user, new_email):
         """

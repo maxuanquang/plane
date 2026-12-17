@@ -37,7 +37,7 @@ from plane.license.models import Instance, InstanceAdmin
 
 # Pin the reviewed resolver tree including denied endpoints, order and action bindings.
 # Changes require a route-by-route review before replacing this digest.
-REVIEWED_ROUTES = "3d8e3fae9b9061d7028b2b27697be88b7883684382a639ad478880460edbfeaf"
+REVIEWED_ROUTES = "a96a57cc5aa4cb22d4f4f1652993316e755da890da42a049c454e171a2501412"
 
 
 def route_inventory(resolver, prefix=""):

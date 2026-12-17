@@ -992,7 +992,9 @@ register(
     "plane.app.views.state.base.StateViewSet",
     post="mark_as_default",
 )
-register(RouteKind.SELF, "api/users/me/", "plane.app.views.user.base.UserEndpoint", get="retrieve")
+register(
+    RouteKind.SELF, "api/users/me/", "plane.app.views.user.base.UserEndpoint", get="retrieve", patch="partial_update"
+)
 register(
     RouteKind.SELF, "api/users/me/settings/", "plane.app.views.user.base.UserEndpoint", get="retrieve_user_settings"
 )
