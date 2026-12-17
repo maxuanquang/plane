@@ -129,19 +129,55 @@ def test_off_by_default():
 
 
 def test_http_redirect_is_rejected(monkeypatch):
-    from unittest.mock import MagicMock, Mock
+    import httpx
 
     from plane.company_sso import access
 
-    response = MagicMock()
-    response.__enter__.return_value.status_code = 302
-    get = Mock(return_value=response)
-    monkeypatch.setattr(access.requests, "get", get)
+    calls = []
     url = "https://team.example/cdn-cgi/access/certs"
 
+    def redirect(request):
+        calls.append(str(request.url))
+        return httpx.Response(302, headers={"Location": "https://other.example/keys"})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        access.httpx, "AsyncClient", lambda **options: client(transport=httpx.MockTransport(redirect), **options)
+    )
     with pytest.raises(OSError):
         access._fetch_keys(url)
-    get.assert_called_once_with(url, allow_redirects=False, timeout=3)
+    assert calls == [url]
+
+
+def test_http_deadline_cancels_slow_response_body(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from plane.company_sso import access
+
+    closed = []
+
+    class SlowBody(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for _ in range(10):
+                await asyncio.sleep(0.01)
+                yield b" "
+
+        async def aclose(self):
+            closed.append(True)
+
+    def respond(request):
+        return httpx.Response(200, stream=SlowBody())
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        access.httpx, "AsyncClient", lambda **options: client(transport=httpx.MockTransport(respond), **options)
+    )
+    monkeypatch.setattr(access, "_FETCH_TIMEOUT", 0.05)
+    with pytest.raises(TimeoutError):
+        access._fetch_keys("https://team.example/cdn-cgi/access/certs")
+    assert closed == [True]
 
 
 def test_concurrent_verifiers_share_a_refresh(env, clock, signed, key_server):
@@ -171,7 +207,7 @@ def test_concurrent_verifiers_share_a_refresh(env, clock, signed, key_server):
     assert len(key_server.calls) == 1
 
 
-def test_timed_out_fetch_stays_single_flight(monkeypatch, env, clock, signed):
+def test_timed_out_fetch_does_not_block_recovery(monkeypatch, env, clock, signed, key_server):
     from threading import Event
 
     from plane.company_sso import access
@@ -182,11 +218,13 @@ def test_timed_out_fetch_stays_single_flight(monkeypatch, env, clock, signed):
 
     def stalled_fetch(url):
         calls.append(url)
-        started.set()
-        release.wait(timeout=3)
-        return {"keys": []}
+        if len(calls) == 1:
+            started.set()
+            release.wait(timeout=3)
+            return {"keys": []}
+        return key_server.fetch(url)
 
-    monkeypatch.setattr(access, "_FETCH_TIMEOUT", 0.02)
+    monkeypatch.setattr(access, "_FETCH_TIMEOUT", 0.05)
     verifier = access.AccessVerifier(
         SSOConfig.from_env(env),
         fetch_keys=stalled_fetch,
@@ -197,8 +235,13 @@ def test_timed_out_fetch_stays_single_flight(monkeypatch, env, clock, signed):
     try:
         assert_error(lambda: verifier.verify(signed()), "IDENTITY_UNAVAILABLE", 503)
         assert started.wait(timeout=1)
-        clock.advance(30)
+        clock.advance(29)
         assert_error(lambda: verifier.verify(signed()), "IDENTITY_UNAVAILABLE", 503)
         assert len(calls) == 1
+        clock.advance(1)
+        assert verifier.verify(signed())
+        assert len(calls) == 2
     finally:
         release.set()
+    assert verifier.verify(signed())
+    assert len(calls) == 2

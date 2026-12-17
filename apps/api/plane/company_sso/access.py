@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # See the LICENSE file for details.
 
+import asyncio
 import math
 import re
 import time
@@ -13,7 +14,7 @@ from threading import Lock, Thread
 from uuid import UUID
 
 import jwt
-import requests
+import httpx
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -44,7 +45,6 @@ class _IssuerKeys:
     keys: dict[str, tuple[RSAPublicKey, float]] = field(default_factory=dict)
     last_attempt: float = -math.inf
     failed: bool = False
-    pending: Future[dict[str, RSAPublicKey]] | None = None
 
 
 _ISSUER_KEYS: dict[str, _IssuerKeys] = {}
@@ -52,10 +52,18 @@ _ISSUER_LOCK = Lock()
 
 
 def _fetch_keys(url: str) -> object:
-    with requests.get(url, allow_redirects=False, timeout=_FETCH_TIMEOUT) as response:
-        if response.status_code != 200:
-            raise OSError("Access key endpoint returned an unexpected status")
-        return response.json()
+    return asyncio.run(_fetch_keys_with_deadline(url))
+
+
+async def _fetch_keys_with_deadline(url: str) -> object:
+    # Unlike the HTTP client's inactivity timeout, this includes DNS, headers,
+    # and the complete response body in one elapsed deadline.
+    async with asyncio.timeout(_FETCH_TIMEOUT):
+        async with httpx.AsyncClient(follow_redirects=False, timeout=_FETCH_TIMEOUT) as client:
+            response = await client.get(url)
+            if response.status_code != 200:
+                raise OSError("Access key endpoint returned an unexpected status")
+            return response.json()
 
 
 def _parse_keys(payload: object) -> dict[str, RSAPublicKey]:
@@ -187,8 +195,8 @@ class AccessVerifier:
             if now - state.last_attempt >= _REFRESH_INTERVAL:
                 state.last_attempt = now
                 try:
-                    keys = self._refresh(state)
-                except (OSError, ValueError, jwt.PyJWTError):
+                    keys = self._refresh()
+                except (OSError, ValueError, jwt.PyJWTError, httpx.HTTPError):
                     state.failed = True
                 else:
                     expires = self._monotonic() + _KEY_TTL
@@ -200,12 +208,9 @@ class AccessVerifier:
                 raise SSOError("IDENTITY_UNAVAILABLE", 503)
             raise SSOError("INVALID_ASSERTION", 401)
 
-    def _refresh(self, state: _IssuerKeys) -> dict[str, RSAPublicKey]:
-        # A request can outlast the socket timeout during DNS or a slow response.
-        # Bound the caller's wait and leave any timed-out fetch as the only in-flight fetch.
-        if state.pending is not None and not state.pending.done():
-            raise TimeoutError("Access key request is still in flight")
-
+    def _refresh(self) -> dict[str, RSAPublicKey]:
+        # A timed-out attempt cannot publish its result or hold the issuer lock.
+        # The next attempt can start after the refresh interval even if cleanup stalls.
         pending: Future[dict[str, RSAPublicKey]] = Future()
         url = f"{self.config.access_issuer}/cdn-cgi/access/certs"
 
@@ -215,6 +220,5 @@ class AccessVerifier:
             except Exception as error:
                 pending.set_exception(error)
 
-        state.pending = pending
         Thread(target=fetch, daemon=True).start()
         return pending.result(timeout=_FETCH_TIMEOUT)
