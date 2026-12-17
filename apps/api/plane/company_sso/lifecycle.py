@@ -27,8 +27,8 @@ def required():
     return settings.SSO_CONFIG.mode == "required"
 
 
-def require_member(actor: Identity, scope: Scope) -> None:
-    scope.check()
+def require_member(actor: Identity, scope: Scope, *, allow_archived=False) -> None:
+    scope.check(allow_archived=allow_archived)
     InvitationService(settings.SSO_CONFIG)._require_actor(actor)
     if not workspace_members(scope.workspace_id).filter(member_id=actor.user_id, is_active=True).exists():
         raise SSOError("ACCESS_DENIED", 403)
@@ -180,7 +180,9 @@ def _change(view, instance, request, args, kwargs, operation):
     _lock_scope(scope, people | affected, projects)
     for identity in identities.values():
         require_member(identity, parent)
-    if scope.project_id and operation != "restore":
+    if operation == "restore":
+        require_member(identities[actor_id], scope, allow_archived=True)
+    elif scope.project_id:
         scope.check()
     if joining:
         for pk in projects:

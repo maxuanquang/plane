@@ -265,3 +265,23 @@ def test_signout_protects_unrelated_session(web, signed, accounts):
     session.save()
     assert write(web, "/auth/sign-out/", {}).status_code == 401
     assert Session.objects.filter(pk=key).exists()
+
+
+def test_restore_project_http(web, signed, accounts, project_scope):
+    from plane.db.models import ProjectMember
+
+    login(web, signed, accounts[0])
+    base = f"/api/workspaces/{project_scope.slug}/projects/{project_scope.project_id}/"
+    path = base + "archive/"
+    assert write(web, path, {}).status_code == 200
+    assert web.get(base).status_code == 404
+    assert write(web, path, {}).status_code == 404
+    membership = ProjectMember.objects.filter(project_id=project_scope.project_id, member=accounts[0].user)
+    membership.update(is_active=False)
+    assert write(web, path, {}, "delete").status_code == 403
+    membership.update(is_active=True, role=5)
+    WorkspaceMember.objects.filter(member=accounts[0].user).update(role=15)
+    assert write(web, path, {}, "delete").status_code == 403
+    membership.update(role=20)
+    assert write(web, path, {}, "delete").status_code == 204
+    assert write(web, path, {}).status_code == 200

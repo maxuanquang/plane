@@ -28,24 +28,25 @@ class Scope:
     project_id: UUID | None = None
 
     @classmethod
-    def resolve(cls, slug: str, project_id: UUID | None = None) -> "Scope":
+    def resolve(cls, slug: str, project_id: UUID | None = None, *, allow_archived=False) -> "Scope":
         workspace_id = Workspace.objects.using(DEFAULT_DB_ALIAS).filter(slug=slug).values_list("pk", flat=True).first()
         if workspace_id is None:
             raise SSOError("NOT_FOUND", 404)
         scope = cls(workspace_id, slug, project_id)
-        scope.check()
+        scope.check(allow_archived=allow_archived)
         return scope
 
-    def check(self) -> None:
+    def check(self, *, allow_archived=False) -> None:
         if not Workspace.objects.using(DEFAULT_DB_ALIAS).filter(pk=self.workspace_id, slug=self.slug).exists():
             raise SSOError("NOT_FOUND", 404)
-        if (
-            self.project_id is not None
-            and not Project.objects.using(DEFAULT_DB_ALIAS)
-            .filter(pk=self.project_id, workspace_id=self.workspace_id, archived_at__isnull=True)
-            .exists()
-        ):
-            raise SSOError("NOT_FOUND", 404)
+        if self.project_id is not None:
+            projects = Project.objects.using(DEFAULT_DB_ALIAS).filter(
+                pk=self.project_id, workspace_id=self.workspace_id
+            )
+            if not allow_archived:
+                projects = projects.filter(archived_at__isnull=True)
+            if not projects.exists():
+                raise SSOError("NOT_FOUND", 404)
 
     def admin_scope(self, user_id: UUID) -> QuerySet[Workspace]:
         """Match the current workspace and its exact-scope administrator."""

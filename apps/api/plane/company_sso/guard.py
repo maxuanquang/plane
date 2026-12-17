@@ -103,5 +103,10 @@ class SessionGuard(MiddlewareMixin):
             project = match.kwargs.get("project_id")
             if match.route == "api/workspaces/<str:slug>/projects/<uuid:pk>/":
                 project = match.kwargs["pk"]
-            require_member(actor, Scope.resolve(match.kwargs["slug"], project))
+            restoring = (
+                request.method == "DELETE"
+                and match.route == "api/workspaces/<str:slug>/projects/<uuid:project_id>/archive/"
+            )
+            scope = Scope.resolve(match.kwargs["slug"], project, allow_archived=restoring)
+            require_member(actor, scope, allow_archived=restoring)
         return actor
