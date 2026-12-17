@@ -66,3 +66,13 @@ export function singleFlight() {
     }
   };
 }
+
+// CE's effective permissions elevate workspace admins. SSO requires the
+// stored project admin role (20) in this exact scope.
+export function canManageProjectInvitations(
+  permissions: Record<string, Record<string, number>>,
+  workspaceSlug: string,
+  projectId: string
+) {
+  return permissions[workspaceSlug]?.[projectId] === 20;
+}

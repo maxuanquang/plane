@@ -8,6 +8,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
   acceptBody,
+  canManageProjectInvitations,
   invitationAction,
   inboxState,
   invitationDestination,
@@ -66,4 +67,14 @@ test("admin scope paths never post to the recipient list", () => {
     invitationsPath({ workspaceSlug: "two", projectId: "three" }),
     root + "workspaces/two/projects/three/invitations/"
   );
+});
+
+test("SSO invitations require an explicit admin role in the chosen project even for workspace admins", () => {
+  const permissions = { first: { one: 15, two: 20, three: 5 }, second: { one: 20 } };
+  assert.equal(canManageProjectInvitations(permissions, "first", "one"), false);
+  assert.equal(canManageProjectInvitations(permissions, "first", "two"), true);
+  assert.equal(canManageProjectInvitations(permissions, "first", "three"), false);
+  assert.equal(canManageProjectInvitations(permissions, "second", "one"), true);
+  assert.equal(canManageProjectInvitations(permissions, "second", "two"), false);
+  assert.equal(canManageProjectInvitations(permissions, "unknown", "one"), false);
 });
