@@ -119,19 +119,13 @@ class UserMeSettingsSerializer(BaseSerializer):
 
         # profile
         profile = Profile.objects.get(user=obj)
-        if (
-            profile.last_workspace_id is not None
-            and Workspace.objects.filter(
-                pk=profile.last_workspace_id,
-                workspace_member__member=obj.id,
-                workspace_member__is_active=True,
-            ).exists()
-        ):
-            workspace = Workspace.objects.filter(
-                pk=profile.last_workspace_id,
-                workspace_member__member=obj.id,
-                workspace_member__is_active=True,
-            ).first()
+        workspaces = Workspace.objects.filter(
+            workspace_member__member_id=obj.id,
+            workspace_member__is_active=True,
+            workspace_member__deleted_at__isnull=True,
+        )
+        workspace = workspaces.filter(pk=profile.last_workspace_id).first() if profile.last_workspace_id else None
+        if workspace:
             logo_asset_url = workspace.logo_asset.asset_url if workspace.logo_asset is not None else ""
             return {
                 "last_workspace_id": profile.last_workspace_id,
@@ -143,11 +137,7 @@ class UserMeSettingsSerializer(BaseSerializer):
                 **workspace_invites,
             }
         else:
-            fallback_workspace = (
-                Workspace.objects.filter(workspace_member__member_id=obj.id, workspace_member__is_active=True)
-                .order_by("created_at")
-                .first()
-            )
+            fallback_workspace = workspaces.order_by("created_at", "id").first()
             return {
                 "last_workspace_id": None,
                 "last_workspace_slug": None,

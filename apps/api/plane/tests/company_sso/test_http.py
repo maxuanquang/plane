@@ -205,3 +205,32 @@ def test_email_change_is_durable(web, signed):
     assert write(web).json()["code"] == "LINK_REQUIRED"
     assert Identity.objects.get().disabled_at is not None
     assert not Session.objects.filter(user_id__isnull=False).exists()
+
+
+def test_deleted_membership_never_returns_workspace(web, workspace):
+    from plane.db.models import Profile
+
+    assert write(web).status_code == 200
+    actor = Identity.objects.get()
+    Profile.objects.filter(user_id=actor.user_id).update(last_workspace_id=workspace.pk)
+    member = WorkspaceMember.objects.create(member=actor.user, workspace=workspace)
+    assert web.get(SESSION).json()["state"] == "active"
+    WorkspaceMember.objects.filter(pk=member.pk).update(deleted_at=timezone.now())
+    assert web.get(SESSION).json()["state"] == "waiting"
+    for url in ("/api/workspaces/", "/api/users/me/workspaces/"):
+        assert web.get(url).json() == []
+    data = web.get("/api/users/me/settings/").json()["workspace"]
+    assert data["last_workspace_id"] is None and data["fallback_workspace_id"] is None
+
+
+@pytest.mark.parametrize("slug", ["login", "logout"])
+def test_workspace_with_login_slug(web, slug, workspace):
+    assert write(web).status_code == 200
+    workspace.slug = slug
+    workspace.save()
+    WorkspaceMember.objects.create(member=Identity.objects.get().user, workspace=workspace)
+    target = {"state": "active", "redirect_to": f"/{slug}/projects"}
+    assert web.get(SESSION).json() == target
+    assert write(web).json() == target
+    for path in ("/god-mode", "/admin", "//example.org", f"/{slug}", f"/{slug}/projects"):
+        assert web.get(SESSION, {"next_path": path}).json() == target

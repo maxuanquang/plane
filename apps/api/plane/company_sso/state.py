@@ -16,16 +16,15 @@ from .lifecycle import require_member
 from .models import Identity
 from .scopes import Scope
 
+_LOGIN_SLUGS = {"login", "logout"}
 _RESERVED = {
     "api",
     "auth",
     "god-mode",
     "admin",
-    "login",
     "sign-in",
     "sign-up",
     "sign-out",
-    "logout",
     "onboarding",
     "create-workspace",
     "invitations",
@@ -55,7 +54,11 @@ class AccessState:
         if next_path in ("/invitations", "/invitations/"):
             return {"state": "active", "redirect_to": "/invitations"}
         match = _PATH.fullmatch(next_path)
-        if match and match[1].lower() not in _RESERVED:
+        if (
+            match
+            and match[1].lower() not in _RESERVED
+            and not (match[1].lower() in _LOGIN_SLUGS and next_path.rstrip("/") == f"/{match[1]}")
+        ):
             try:
                 scope = Scope.resolve(match[1], UUID(match[2]) if match[2] else None)
                 require_member(actor, scope)
@@ -72,4 +75,6 @@ class AccessState:
         path = f"/{workspace.slug}"
         if not _PATH.fullmatch(path) or workspace.slug.lower() in _RESERVED or "/" in workspace.slug:
             raise SSOError("ACCESS_DENIED", 403)
+        if workspace.slug.lower() in _LOGIN_SLUGS:
+            path += "/projects"
         return {"state": "active", "redirect_to": path}

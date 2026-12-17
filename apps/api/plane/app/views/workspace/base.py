@@ -76,6 +76,7 @@ class WorkSpaceViewSet(BaseViewSet):
             .filter(
                 workspace_member__member=self.request.user,
                 workspace_member__is_active=True,
+                workspace_member__deleted_at__isnull=True,
             )
             .annotate(total_members=member_count)
         )
@@ -213,7 +214,11 @@ class UserWorkSpacesEndpoint(BaseAPIView):
                 )
             )
             .annotate(role=role, total_members=member_count)
-            .filter(workspace_member__member=request.user, workspace_member__is_active=True)
+            .filter(
+                workspace_member__member=request.user,
+                workspace_member__is_active=True,
+                workspace_member__deleted_at__isnull=True,
+            )
             .distinct()
         )
 
