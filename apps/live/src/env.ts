@@ -11,6 +11,9 @@ dotenv.config();
 
 // Environment variable validation
 const envSchema = z.object({
+  SSO_MODE: z.enum(["off", "required"]).default("off"),
+  WEB_URL: z.string().optional(),
+  SESSION_COOKIE_NAME: z.string().default("session-id"),
   APP_VERSION: z.string().default("1.0.0"),
   HOSTNAME: z.string().optional(),
   PORT: z.string().default("3000"),
@@ -35,6 +38,21 @@ const validateEnv = () => {
   if (!result.success) {
     console.error("❌ Invalid environment variables:", JSON.stringify(result.error.format(), null, 4));
     process.exit(1);
+  }
+  if (result.data.SSO_MODE === "required") {
+    const web = result.data.WEB_URL;
+    if (!web || !web.startsWith("https://") || new URL(web).origin !== web)
+      throw new Error("SSO requires an HTTPS WEB_URL origin");
+    const api = new URL(result.data.API_BASE_URL);
+    if (
+      !["http:", "https:"].includes(api.protocol) ||
+      api.username ||
+      api.password ||
+      api.search ||
+      api.hash ||
+      api.pathname !== "/"
+    )
+      throw new Error("Invalid API origin");
   }
   return result.data;
 };

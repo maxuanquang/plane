@@ -850,6 +850,7 @@ register(
     "api/workspaces/<str:slug>/pages/<uuid:page_id>/live-access/",
     "plane.app.views.page.live.PageLiveAccessEndpoint",
     get=None,
+    post=None,
 )
 register(
     RouteKind.MEMBER,

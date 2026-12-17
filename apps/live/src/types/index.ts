@@ -33,5 +33,9 @@ export type HocusPocusServerContext = {
   workspaceSlug: string | null;
   userId: string;
   // Set per socket by the collaboration controller; called once the socket has authenticated.
+  auth?: import("@/lib/company-sso").ConnectionAuth;
+  readOnly?: boolean;
+  checkAccess?: () => Promise<number>;
+  bindSocket?: (watch: (close: () => void) => () => void) => void;
   markAuthenticated?: () => void;
 };

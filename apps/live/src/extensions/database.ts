@@ -37,6 +37,8 @@ const fetchDocument = async ({ context, documentName: pageId, instance }: FetchP
         pageDetails.name
       );
       if (convertedBinaryData) {
+        if (context.readOnly) return convertedBinaryData;
+        if (context.auth && context.checkAccess) await context.checkAccess();
         // save the converted binary data back to the database
         try {
           const { contentBinaryEncoded, contentHTML, contentJSON } = getAllDocumentFormatsFromDocumentEditorBinaryData(
@@ -75,6 +77,7 @@ const storeDocument = async ({
   documentName: pageId,
   instance,
 }: StorePayloadWithContext) => {
+  if (context.auth) return; // Already persisted by beforeCompanyMessage.
   try {
     const service = getPageService(context.documentType, context);
     // convert binary data to all formats

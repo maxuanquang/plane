@@ -7,6 +7,7 @@
 import { logger } from "@plane/logger";
 import type { TDocumentPayload, TPage } from "@plane/types";
 // services
+import { uuidPattern } from "@/lib/company-sso";
 import { AppError } from "@/lib/errors";
 import { APIService } from "../api.service";
 
@@ -19,8 +20,19 @@ export type TUserMention = {
 export abstract class PageCoreService extends APIService {
   protected abstract basePath: string;
 
-  constructor() {
-    super();
+  
+
+  async downloadImage(assetId: string, maxBytes: number): Promise<Buffer> {
+    if (!uuidPattern.test(assetId)) throw new AppError("Invalid asset");
+    const path = this.basePath.replace("/api/workspaces/", "/api/assets/v2/workspaces/");
+    const result = await this.get(path + "/" + assetId + "/", {
+      headers: this.getHeader(),
+      responseType: "arraybuffer",
+      maxRedirects: 0,
+      maxContentLength: maxBytes,
+    });
+    if (result.status !== 200 || !Buffer.isBuffer(result.data)) throw new AppError("Asset unavailable");
+    return result.data;
   }
 
   async fetchDetails(pageId: string): Promise<TPage> {

@@ -84,6 +84,7 @@ export class TitleSyncExtension implements Extension {
     context: HocusPocusServerContext;
     instance: Hocuspocus;
   }) {
+    if (context.auth) return; // Titles are persisted with each authorized write.
     // Create a title update manager for this document
     const updateManager = new TitleUpdateManager(documentName);
 

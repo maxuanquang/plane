@@ -8,6 +8,8 @@
 import type { IncomingHttpHeaders } from "http";
 import type { TUserDetails } from "@plane/editor";
 import { logger } from "@plane/logger";
+import { env } from "@/env";
+import { connectionAuth, getPageAccess, watchAccess } from "./company-sso";
 import { AppError } from "@/lib/errors";
 // services
 import { UserService } from "@/services/user.service";
@@ -39,6 +41,33 @@ export const onAuthenticate = async ({
   documentName: string;
   connectionConfig: { readOnly: boolean };
 }) => {
+  if (env.SSO_MODE === "required") {
+    if (requestParameters.get("documentType") !== "project_page" || !context.bindSocket)
+      throw new AppError("Invalid connection");
+    const auth = connectionAuth(requestHeaders, requestParameters.get("workspaceSlug") ?? "");
+    const user = await new UserService().currentUser(auth);
+    auth.userId = user.id;
+    const grant = await getPageAccess(auth, documentName);
+    connectionConfig.readOnly = grant.read_only;
+    context.auth = auth;
+    context.userId = user.id;
+    context.workspaceSlug = auth.workspaceSlug;
+    context.documentType = "project_page";
+    context.projectId = grant.project_id;
+    context.cookie = "";
+    const checkAccess = async () => {
+      if (grant.effective_until <= Date.now() / 1000) throw new AppError("Session expired");
+      const next = await getPageAccess(auth, documentName);
+      if (next.project_id !== grant.project_id || next.read_only !== grant.read_only)
+        throw new AppError("Page permissions changed");
+      return next.effective_until;
+    };
+    context.checkAccess = checkAccess;
+    context.readOnly = grant.read_only;
+    context.bindSocket((close) => watchAccess(grant.effective_until, checkAccess, close));
+    context.markAuthenticated?.();
+    return { user: { id: user.id, name: user.display_name } };
+  }
   let cookie: string | undefined = undefined;
   let userId: string | undefined = undefined;
 
