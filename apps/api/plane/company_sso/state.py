@@ -16,7 +16,7 @@ from .lifecycle import require_member
 from .models import Identity
 from .scopes import Scope
 
-_LOGIN_SLUGS = {"login", "logout"}
+_LOGIN_SLUGS = {"login", "logout", "sign-out"}
 _RESERVED = {
     "api",
     "auth",
@@ -24,7 +24,6 @@ _RESERVED = {
     "admin",
     "sign-in",
     "sign-up",
-    "sign-out",
     "onboarding",
     "create-workspace",
     "invitations",

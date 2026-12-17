@@ -223,7 +223,7 @@ def test_deleted_membership_never_returns_workspace(web, workspace):
     assert data["last_workspace_id"] is None and data["fallback_workspace_id"] is None
 
 
-@pytest.mark.parametrize("slug", ["login", "logout"])
+@pytest.mark.parametrize("slug", ["login", "logout", "sign-out"])
 def test_workspace_with_login_slug(web, slug, workspace):
     assert write(web).status_code == 200
     workspace.slug = slug
