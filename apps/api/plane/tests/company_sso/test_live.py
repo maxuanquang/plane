@@ -35,6 +35,7 @@ def test_live(actor, workspace, project_scope, csrf_client, clock):  # noqa: F81
     path = f"/api/workspaces/{workspace.slug}/projects/{project}/pages/{page.pk}/"
     assert csrf_client.patch(path, {"name": "Live"}, content_type="application/json").status_code == 200
     payload = {
+        "name": "New title",
         "description_binary": (
             "AQOQj+TZDQAHAQdkZWZhdWx0AwlwYXJhZ3JhcGgHAJCP5NkNAAYEAJCP5NkNASd"
             "Cb2R5IHNhdmVkIGJlZm9yZSB0aXRsZXMgbW92ZWQgaW50byBZanMA"
@@ -42,4 +43,11 @@ def test_live(actor, workspace, project_scope, csrf_client, clock):  # noqa: F81
         "description_html": "<p></p>",
         "description_json": {"type": "doc"},
     }
-    assert csrf_client.patch(path + "description/", payload, content_type="application/json").status_code == 200
+    path += "description/"
+    invalid = {**payload, "name": ["invalid"]}
+    assert csrf_client.patch(path, invalid, content_type="application/json").status_code == 400
+    page.refresh_from_db()
+    assert page.name == "Live" and not page.description_binary
+    assert csrf_client.patch(path, payload, content_type="application/json").status_code == 200
+    page.refresh_from_db()
+    assert page.name == "New title" and page.description_binary

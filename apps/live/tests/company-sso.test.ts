@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { Hocuspocus } from "@hocuspocus/server";
 import { WebSocketServer } from "ws";
+import type * as Y from "yjs";
 import { Effect } from "effect";
 import sharp from "sharp";
 import { Database } from "@/extensions/database";
@@ -88,103 +89,132 @@ const headers = (id: string) => ({
   "cf-access-jwt-assertion": "signed-" + id,
 });
 
-test("two providers: rejected changes never enter a second writer's snapshot", async () => {
-  const saved: { user: string; payload: string }[] = [];
-  const loads: string[] = [];
-  let revoke = false;
-  const api = createServer(async (req, res) => {
-    const user = req.headers.cookie?.split(";")[0]?.split("=")[1] ?? "";
-    if (
-      req.headers["cf-access-jwt-assertion"] !== "signed-" + user ||
-      req.headers.origin !== headers(user).origin ||
-      req.headers["x-csrftoken"] !== "testcsrf"
-    ) {
-      res.writeHead(401).end();
-      return;
-    }
-    res.setHeader("Content-Type", "application/json");
-    if (req.url === "/api/users/me/") return res.end(JSON.stringify({ id: user }));
-    if (req.url?.includes("live-access/"))
-      return res.end(
-        JSON.stringify({
-          user_id: user,
-          project_id: project,
-          read_only: revoke && user === "A",
-          effective_until: Math.floor(Date.now() / 1000) + 300,
-        })
-      );
-    if (req.method === "PATCH") {
-      let payload = "";
-      for await (const chunk of req) payload += chunk;
-      saved.push({ user, payload });
-      return res.end("{}");
-    }
-    if (req.url?.endsWith("description/")) {
-      loads.push(user);
-      res.setHeader("Content-Type", "application/octet-stream");
-      return res.end();
-    }
-    return res.end(JSON.stringify({ name: "Title", description_html: "<p>body</p>" }));
-  });
-  api.listen(0, "127.0.0.1");
-  await once(api, "listening");
-  env.API_BASE_URL = "http://127.0.0.1:" + (api.address() as AddressInfo).port;
-  const server = new Hocuspocus({
-    onAuthenticate,
-    beforeHandleMessage: beforeCompanyMessage,
-    extensions: [new Database()],
-    debounce: 20,
-  });
-  const socket = new WebSocketServer({ host: "127.0.0.1", port: 0 });
-  await once(socket, "listening");
-  let count = 0;
-  let closed = false;
-  socket.on("connection", (ws, req) => {
-    const id = count++ === 0 ? "A" : "B";
-    Object.assign(req.headers, headers(id));
-    req.url = "/?workspaceSlug=work&documentType=project_page";
-    server.handleConnection(ws, req, {
-      bindSocket: (watch: (close: () => void) => () => void) =>
-        ws.once(
-          "close",
-          watch(() => ws.terminate())
-        ),
+test.each(["revocation", "conversion denied", "atomic edit"])(
+  "two providers: %s",
+  async (scenario) => {
+    const saved: { user: string; payload: string }[] = [];
+    const loads: string[] = [];
+    let revoke = false;
+    const api = createServer(async (req, res) => {
+      const user = req.headers.cookie?.split(";")[0]?.split("=")[1] ?? "";
+      if (
+        req.headers["cf-access-jwt-assertion"] !== "signed-" + user ||
+        req.headers.origin !== headers(user).origin ||
+        req.headers["x-csrftoken"] !== "testcsrf"
+      ) {
+        res.writeHead(401).end();
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      if (req.url === "/api/users/me/") return res.end(JSON.stringify({ id: user }));
+      if (req.url?.includes("live-access/"))
+        return res.end(
+          JSON.stringify({
+            user_id: user,
+            project_id: project,
+            read_only: revoke && user === "A",
+            effective_until: Math.floor(Date.now() / 1000) + 300,
+          })
+        );
+      if (req.method === "PATCH") {
+        let payload = "";
+        for await (const chunk of req) payload += chunk;
+        if (scenario === "conversion denied" || !req.url?.endsWith("description/")) return res.writeHead(403).end();
+        saved.push({ user, payload });
+        return res.end("{}");
+      }
+      if (req.url?.endsWith("description/")) {
+        loads.push(user);
+        res.setHeader("Content-Type", "application/octet-stream");
+        return res.end();
+      }
+      return res.end(JSON.stringify({ name: "Title", description_html: "<p>body</p>" }));
     });
-    if (id === "A")
-      ws.once("close", () => {
-        closed = true;
+    api.listen(0, "127.0.0.1");
+    await once(api, "listening");
+    env.API_BASE_URL = "http://127.0.0.1:" + (api.address() as AddressInfo).port;
+    const server = new Hocuspocus({
+      onAuthenticate,
+      beforeHandleMessage: beforeCompanyMessage,
+      extensions: [new Database()],
+      debounce: 20,
+    });
+    const socket = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+    await once(socket, "listening");
+    let count = 0;
+    let closed = false;
+    socket.on("connection", (ws, req) => {
+      const id = count++ === 0 ? "A" : "B";
+      Object.assign(req.headers, headers(id));
+      req.url = "/?workspaceSlug=work&documentType=project_page";
+      server.handleConnection(ws, req, {
+        bindSocket: (watch: (close: () => void) => () => void) =>
+          ws.once(
+            "close",
+            watch(() => ws.terminate())
+          ),
       });
-  });
-  const connect = () =>
-    new HocuspocusProvider({
-      name: page,
-      url: "ws://127.0.0.1:" + (socket.address() as AddressInfo).port,
-      token: JSON.stringify({ id: "attacker", cookie: "spoof" }),
+      if (id === "A")
+        ws.once("close", () => {
+          closed = true;
+        });
     });
-  const a = connect();
-  let b: HocuspocusProvider | undefined;
-  try {
-    await vi.waitFor(() => expect(a.isSynced).toBe(true), { timeout: 4000 });
-    b = connect();
-    await vi.waitFor(() => expect(b?.isSynced).toBe(true), { timeout: 4000 });
-    expect(loads).toEqual(["A"]);
-    expect(saved[0]?.user).toBe("A");
-    revoke = true;
-    a.document.getText("extra").insert(0, "rejected");
-    await vi.waitFor(() => expect(closed).toBe(true));
-    a.destroy();
-    b.document.getText("extra").insert(0, "accepted");
-    await vi.waitFor(() => expect(saved.at(-1)?.user).toBe("B"));
-    expect(server.documents.get(page)?.getText("extra").toString()).toBe("accepted");
-    expect(saved).toHaveLength(2);
-  } finally {
-    a.destroy();
-    b?.destroy();
-    for (const ws of socket.clients) ws.terminate();
-    socket.close();
-    api.close();
-  }
-}, 15000);
+    const connect = () =>
+      new HocuspocusProvider({
+        name: page,
+        url: "ws://127.0.0.1:" + (socket.address() as AddressInfo).port,
+        token: JSON.stringify({ id: "attacker", cookie: "spoof" }),
+      });
+    const a = connect();
+    let b: HocuspocusProvider | undefined;
+    try {
+      if (scenario === "conversion denied") {
+        await vi.waitFor(() => expect(closed).toBe(true), { timeout: 2000 });
+        expect(a.isSynced).toBe(false);
+        expect(server.documents.has(page)).toBe(false);
+        return;
+      }
+      await vi.waitFor(() => expect(a.isSynced).toBe(true), { timeout: 4000 });
+      b = connect();
+      await vi.waitFor(() => expect(b?.isSynced).toBe(true), { timeout: 4000 });
+      expect(loads).toEqual(["A"]);
+      expect(saved[0]?.user).toBe("A");
+      if (scenario === "atomic edit") {
+        const text = (field: string) => (a.document.getXmlFragment(field).get(0) as Y.XmlElement).get(0) as Y.XmlText;
+        a.document.transact(() => {
+          text("title").insert(0, "A-");
+          text("default").insert(0, "A-");
+        });
+        await vi.waitFor(() => expect(b?.document.getXmlFragment("default").toJSON()).toContain("A-body"));
+        expect(JSON.parse(saved[1].payload)).toMatchObject({
+          name: "A-Title",
+          description_html: expect.stringContaining("A-body"),
+        });
+        b.document.getText("extra").insert(0, "accepted");
+        await vi.waitFor(() => expect(saved.at(-1)?.user).toBe("B"));
+        expect(saved).toHaveLength(3);
+        expect(saved[2].payload).toContain("A-body");
+        expect(closed).toBe(false);
+        return;
+      }
+      revoke = true;
+      a.document.getText("extra").insert(0, "rejected");
+      await vi.waitFor(() => expect(closed).toBe(true));
+      a.destroy();
+      b.document.getText("extra").insert(0, "accepted");
+      await vi.waitFor(() => expect(saved.at(-1)?.user).toBe("B"));
+      expect(server.documents.get(page)?.getText("extra").toString()).toBe("accepted");
+      expect(saved).toHaveLength(2);
+    } finally {
+      a.destroy();
+      b?.destroy();
+      for (const ws of socket.clients) ws.terminate();
+      socket.close();
+      api.close();
+    }
+  },
+  15000
+);
 
 test("private PDF image uses only the exporter API credentials and stops at redirect", async () => {
   const image = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#f00" } })

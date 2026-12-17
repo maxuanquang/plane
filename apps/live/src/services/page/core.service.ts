@@ -20,8 +20,6 @@ export type TUserMention = {
 export abstract class PageCoreService extends APIService {
   protected abstract basePath: string;
 
-  
-
   async downloadImage(assetId: string, maxBytes: number): Promise<Buffer> {
     if (!uuidPattern.test(assetId)) throw new AppError("Invalid asset");
     const path = this.basePath.replace("/api/workspaces/", "/api/assets/v2/workspaces/");
@@ -127,7 +125,7 @@ export abstract class PageCoreService extends APIService {
     }
   }
 
-  async updateDescriptionBinary(pageId: string, data: TDocumentPayload): Promise<any> {
+  async updateDescriptionBinary(pageId: string, data: TDocumentPayload & { name?: string }): Promise<any> {
     try {
       const response = await this.patch(`${this.basePath}/pages/${encodeURIComponent(pageId)}/description/`, data, {
         headers: this.getHeader(),

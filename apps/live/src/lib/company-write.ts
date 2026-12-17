@@ -51,10 +51,9 @@ export async function beforeCompanyMessage({ context, document, connection, upda
           description_binary: data.contentBinaryEncoded,
           description_json: data.contentJSON,
           description_html: data.contentHTML,
+          // Validate and commit a mixed edit in one database update.
+          ...(title !== copy.getXmlFragment("title").toJSON() ? { name: data.titleHTML ?? "" } : {}),
         });
-        if (title !== copy.getXmlFragment("title").toJSON()) {
-          await service.updatePageProperties(document.name, { data: { name: data.titleHTML ?? "" } });
-        }
         // Hocuspocus applies the frame again for its normal sync acknowledgement.
         // Yjs updates are idempotent. Apply here before the next writer takes a copy.
         Y.applyUpdate(document, delta, connection);

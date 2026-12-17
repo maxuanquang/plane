@@ -64,7 +64,10 @@ export const onAuthenticate = async ({
     };
     context.checkAccess = checkAccess;
     context.readOnly = grant.read_only;
-    context.bindSocket((close) => watchAccess(grant.effective_until, checkAccess, close));
+    context.bindSocket((close) => {
+      context.closeSocket = close;
+      return watchAccess(grant.effective_until, checkAccess, close);
+    });
     context.markAuthenticated?.();
     return { user: { id: user.id, name: user.display_name } };
   }
