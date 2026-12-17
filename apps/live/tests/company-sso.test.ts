@@ -89,7 +89,7 @@ const headers = (id: string) => ({
   "cf-access-jwt-assertion": "signed-" + id,
 });
 
-test.each(["revocation", "conversion denied", "atomic edit", "locked", "archived"])(
+test.each(["stale draft", "revocation", "conversion denied", "atomic edit", "locked", "archived"])(
   "two providers: %s",
   async (scenario) => {
     const saved: { user: string; payload: string }[] = [];
@@ -168,15 +168,26 @@ test.each(["revocation", "conversion denied", "atomic edit", "locked", "archived
           closed = true;
         });
     });
+    const failed = vi.fn();
     const connect = () =>
       new HocuspocusProvider({
         name: page,
         url: "ws://127.0.0.1:" + (socket.address() as AddressInfo).port,
-        token: JSON.stringify({ id: "attacker", cookie: "spoof" }),
+        onAuthenticationFailed: failed,
+        token: JSON.stringify({
+          expectedUserId: scenario === "stale draft" ? "B" : undefined,
+          id: "attacker",
+          cookie: "spoof",
+        }),
       });
     const a = connect();
     let b: HocuspocusProvider | undefined;
     try {
+      if (scenario === "stale draft") {
+        await vi.waitFor(() => expect(failed).toHaveBeenCalled());
+        expect(loads).toEqual([]);
+        return;
+      }
       if (scenario === "conversion denied") {
         await vi.waitFor(() => expect(closed).toBe(true), { timeout: 2000 });
         expect(a.isSynced).toBe(false);

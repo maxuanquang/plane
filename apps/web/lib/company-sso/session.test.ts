@@ -296,3 +296,49 @@ test("multipart uploads keep the file and receive CSRF only on the local API", a
   await client.postForm("/api/company-sso/v1/assets/example/", form);
   await client.postForm("https://storage.example.test/uploads/", form);
 });
+
+test("editor waits for revalidation and discards grants issued before a new check", async () => {
+  const check = deferred<Response>();
+  const grant = deferred<Response>();
+  const { session, calls } = device()(Response.json(active), check.promise, grant.promise, Response.json(active));
+  await session.check();
+  const initial = session.editorSignal;
+  const checking = session.check();
+  assert.ok(initial.aborted);
+  const signal = session.editorSignal;
+  const access = session.verifyPage(signal, "a", "demo", "project", "page");
+  await Promise.resolve();
+  assert.equal(calls.length, 2);
+  check.resolve(Response.json(active));
+  await checking;
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(calls.length, 3);
+  await session.check();
+  grant.resolve(
+    Response.json({
+      user_id: "a",
+      project_id: "project",
+      read_only: false,
+      effective_until: Math.floor(Date.now() / 1000) + 100,
+    })
+  );
+  assert.equal(await access, false);
+});
+
+test("a page grant for another account locks the old tab", async () => {
+  const { session } = device()(
+    Response.json(active),
+    Response.json({
+      user_id: "b",
+      project_id: "project",
+      read_only: false,
+      effective_until: Math.floor(Date.now() / 1000) + 100,
+    })
+  );
+  await session.check();
+  const signal = session.editorSignal;
+  assert.equal(await session.verifyPage(signal, "a", "demo", "project", "page"), false);
+  assert.equal(signal.aborted, true);
+  assert.equal(session.status, "prompt");
+});

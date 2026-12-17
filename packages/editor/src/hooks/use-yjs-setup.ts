@@ -23,6 +23,9 @@ const isForcedCloseCode = (code: number | undefined): boolean => {
 
 type UseYjsSetupArgs = {
   docId: string;
+  persistenceKey?: string;
+  signal?: AbortSignal;
+  reconnect?: () => void;
   serverUrl: string;
   authToken: string;
   onStateChange?: (state: CollaborationState) => void;
@@ -33,7 +36,15 @@ type UseYjsSetupArgs = {
 
 const DEFAULT_MAX_RETRIES = 3;
 
-export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseYjsSetupArgs) => {
+export const useYjsSetup = ({
+  docId,
+  serverUrl,
+  authToken,
+  onStateChange,
+  persistenceKey = docId,
+  signal,
+  reconnect,
+}: UseYjsSetupArgs) => {
   // Current collaboration stage
   const [stage, setStage] = useState<CollabStage>({ kind: "initial" });
 
@@ -47,7 +58,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
   // Use refs for values that need to be mutated from callbacks
   const retryCountRef = useRef(0);
   const forcedCloseSignalRef = useRef(false);
-  const isDisposedRef = useRef(false);
+
   const stageRef = useRef<CollabStage>({ kind: "initial" });
   const lastReconnectTimeRef = useRef(0);
 
@@ -55,7 +66,8 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
   useEffect(() => {
     // Reset refs when creating new provider (e.g., document switch)
     retryCountRef.current = 0;
-    isDisposedRef.current = false;
+    if (signal?.aborted) return;
+    let disposed = false;
     forcedCloseSignalRef.current = false;
     stageRef.current = { kind: "initial" };
 
@@ -64,14 +76,15 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
       token: authToken,
       url: serverUrl,
       onAuthenticationFailed: () => {
-        if (isDisposedRef.current) return;
+        if (disposed) return;
+        if (signal) return disposeSession();
         const error: CollaborationError = { type: "auth-failed", message: "Authentication failed" };
         const newStage = { kind: "disconnected" as const, error };
         stageRef.current = newStage;
         setStage(newStage);
       },
       onConnect: () => {
-        if (isDisposedRef.current) {
+        if (disposed) {
           provider?.disconnect();
           return;
         }
@@ -82,7 +95,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
         setStage(newStage);
       },
       onStatus: ({ status: providerStatus }) => {
-        if (isDisposedRef.current) return;
+        if (disposed) return;
         if (providerStatus === "connecting") {
           // Derive whether this is initial connect or reconnection from retry count
           const isReconnecting = retryCountRef.current > 0;
@@ -97,7 +110,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
         }
       },
       onSynced: () => {
-        if (isDisposedRef.current) return;
+        if (disposed) return;
         retryCountRef.current = 0;
         // Document sync complete
         const newStage = { kind: "synced" as const };
@@ -119,7 +132,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
     };
 
     const permanentlyStopProvider = () => {
-      isDisposedRef.current = true;
+      disposed = true;
 
       // v3's provider.destroy() also tears down the websocket it created
       try {
@@ -130,7 +143,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
     };
 
     const handleStateless = ({ payload }: { payload: string }) => {
-      if (isDisposedRef.current) return;
+      if (disposed) return;
 
       try {
         const message: unknown = JSON.parse(payload);
@@ -144,13 +157,19 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
     };
 
     const handleClose = (closeEvent: { event?: { code?: number; reason?: string } }) => {
-      if (isDisposedRef.current) return;
+      if (disposed) return;
 
+      // A new socket may carry another user's cookie. Never reuse the old Y.Doc.
       const closeCode = closeEvent.event?.code;
       const wsProvider = provider.configuration.websocketProvider;
       const shouldConnect = wsProvider.shouldConnect;
       const isForcedClose = isForcedCloseCode(closeCode) || forcedCloseSignalRef.current || shouldConnect === false;
 
+      if (signal) {
+        disposeSession();
+        if (!isForcedClose) reconnect?.();
+        return;
+      }
       if (isForcedClose) {
         // Determine if this is a manual disconnect or a permanent error
         const isManualDisconnect = shouldConnect === false;
@@ -203,7 +222,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
 
     // Handle page visibility changes (sleep/wake, tab switching)
     const handleVisibilityChange = (event?: Event) => {
-      if (isDisposedRef.current) return;
+      if (disposed) return;
 
       const isVisible = document.visibilityState === "visible";
       const isFocus = event?.type === "focus";
@@ -244,7 +263,7 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
 
     // Handle online/offline events
     const handleOnline = () => {
-      if (isDisposedRef.current) return;
+      if (disposed) return;
 
       const wsProvider = provider.configuration.websocketProvider;
       if (wsProvider) {
@@ -254,11 +273,31 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
       }
     };
 
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    window.addEventListener("focus", handleVisibilityChange);
-    window.addEventListener("online", handleOnline);
+    if (!signal) {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      window.addEventListener("focus", handleVisibilityChange);
+      window.addEventListener("online", handleOnline);
+    }
+    const idbPersistence = new IndexeddbPersistence(persistenceKey, provider.document);
 
-    return () => {
+    const onIdbSynced = () => {
+      if (disposed || signal?.aborted) return;
+      const yFragment = idbPersistence.doc.getXmlFragment("default");
+      const docLength = yFragment?.length ?? 0;
+      setIsCacheReady(true);
+      setHasCachedContent(docLength > 0);
+    };
+
+    idbPersistence.on("synced", onIdbSynced);
+
+    function disposeSession() {
+      if (disposed) return;
+      disposed = true;
+      signal?.removeEventListener("abort", disposeSession);
+      if (signal) setYjsSession(null);
+      idbPersistence.off("synced", onIdbSynced);
+      void Promise.resolve(idbPersistence.destroy()).catch(() => console.error("Error destroying local provider"));
+
       try {
         provider.off("stateless", handleStateless);
         provider.off("close", handleClose);
@@ -271,33 +310,10 @@ export const useYjsSetup = ({ docId, serverUrl, authToken, onStateChange }: UseY
       window.removeEventListener("online", handleOnline);
 
       permanentlyStopProvider();
-    };
-  }, [docId, serverUrl, authToken]);
-
-  // IndexedDB persistence lifecycle
-  useEffect(() => {
-    if (!yjsSession) return;
-
-    const idbPersistence = new IndexeddbPersistence(docId, yjsSession.provider.document);
-
-    const onIdbSynced = () => {
-      const yFragment = idbPersistence.doc.getXmlFragment("default");
-      const docLength = yFragment?.length ?? 0;
-      setIsCacheReady(true);
-      setHasCachedContent(docLength > 0);
-    };
-
-    idbPersistence.on("synced", onIdbSynced);
-
-    return () => {
-      idbPersistence.off("synced", onIdbSynced);
-      try {
-        idbPersistence.destroy();
-      } catch (error) {
-        console.error(`Error destroying local provider:`, error);
-      }
-    };
-  }, [docId, yjsSession]);
+    }
+    signal?.addEventListener("abort", disposeSession);
+    return disposeSession;
+  }, [docId, serverUrl, authToken, persistenceKey, signal, reconnect]);
 
   // Observe Y.Doc content changes to update hasCachedContent (catches fallback scenario)
   useEffect(() => {

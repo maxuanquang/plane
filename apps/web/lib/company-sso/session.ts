@@ -31,6 +31,50 @@ export class Session {
   private revision = 0;
   private csrf = "";
   private controller = new AbortController();
+  private editors = new AbortController();
+  get editorSignal() {
+    return this.editors.signal;
+  }
+  private disposeSession() {
+    this.editors.abort();
+    this.editors = new AbortController();
+  }
+  async verifyPage(
+    signal: AbortSignal,
+    userId: string,
+    workspaceSlug: string,
+    projectId: string | undefined,
+    docId: string
+  ) {
+    if (!projectId || !workspaceSlug || !userId || !docId || signal.aborted) return false;
+    const ticket = await this.whenChecked();
+    if (signal.aborted) return false;
+    const url =
+      "/api/workspaces/" +
+      encodeURIComponent(workspaceSlug) +
+      "/pages/" +
+      encodeURIComponent(docId) +
+      "/live-access/?action=view";
+    const response = await this.send(ticket.generation, url);
+    if (signal.aborted) return false;
+    if (!response.ok) {
+      if (response.status === 401) this.resetSession();
+      return false;
+    }
+    const grant = await this.json(response);
+    this.verify(ticket);
+    if (signal.aborted) return false;
+    if (grant?.user_id !== userId) {
+      this.lockTab();
+      return false;
+    }
+    return (
+      grant.project_id === projectId &&
+      typeof grant.read_only === "boolean" &&
+      Number.isSafeInteger(grant.effective_until) &&
+      grant.effective_until > Date.now() / 1000
+    );
+  }
   private checking?: Promise<void>;
   private resuming?: Promise<void>;
   private listeners = new Set<() => void>();
@@ -60,6 +104,7 @@ export class Session {
   }
   private clear() {
     this.generation++;
+    this.disposeSession();
     this.controller.abort();
     this.controller = new AbortController();
     this.csrf = "";
@@ -157,6 +202,7 @@ export class Session {
     this.revision++;
   }
   private resume(generation: number) {
+    if (!this.resuming) this.disposeSession();
     return (this.resuming ??= this.open(generation, "resume")
       .catch((error) => {
         if (generation === this.generation) this.resetSession();
@@ -195,6 +241,7 @@ export class Session {
     if (this.status !== "loading" && this.status !== "ready") return Promise.resolve();
     const generation = this.generation;
     if (this.checking) return this.checking;
+    this.disposeSession();
     const check = this.inspect(generation, this.revision)
       .catch(() => {
         if (generation === this.generation) this.resetSession();

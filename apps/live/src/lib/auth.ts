@@ -46,6 +46,10 @@ export const onAuthenticate = async ({
       throw new AppError("Invalid connection");
     const auth = connectionAuth(requestHeaders, requestParameters.get("workspaceSlug") ?? "");
     const user = await new UserService().currentUser(auth);
+    // This hint can only veto a stale draft. Identity always comes from the API.
+    const hint: unknown = JSON.parse(token || "{}");
+    if (typeof hint === "object" && hint !== null && "expectedUserId" in hint && hint.expectedUserId !== user.id)
+      throw new AppError("Session changed");
     auth.userId = user.id;
     const grant = await getPageAccess(auth, documentName);
     connectionConfig.readOnly = grant.read_only;
