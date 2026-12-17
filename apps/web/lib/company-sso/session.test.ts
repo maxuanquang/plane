@@ -249,3 +249,33 @@ for (const [status, data] of [
     await assert.rejects(client.get("/api/users/me/"));
   });
 }
+
+for (const [method, status, data, allowed] of [
+  ["POST", 204, "", true],
+  ["DELETE", 204, null, true],
+  ["POST", 204, "<html>", false],
+  ["POST", 200, "<html>", false],
+  ["GET", 200, "", false],
+] as const) {
+  test(`Django HTML header on ${method} ${status} with ${data ? "body" : "no body"}`, async () => {
+    const { session } = device()(Response.json(active));
+    await session.check();
+    const client = create({
+      adapter: createSessionAdapter(session, "https://example.test", async (config) => ({
+        config,
+        status,
+        statusText: "",
+        headers: { "content-type": "text/html; charset=utf-8" },
+        data,
+      })),
+    });
+    const request = client.request({ method, url: "/api/company-sso/v1/invitations/a/accept/" });
+    if (allowed) {
+      assert.equal((await request).status, 204);
+      assert.equal(session.status, "ready");
+    } else {
+      await assert.rejects(request);
+      assert.notEqual(session.status, "ready");
+    }
+  });
+}

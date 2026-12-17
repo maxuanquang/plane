@@ -51,7 +51,9 @@ export function createSessionAdapter(
       // session check. An unchanged storage marker alone cannot prove continuity.
       await session.whenChecked();
       session.verify(ticket);
-      if (local && /text\/html/i.test(String(response.headers["content-type"] ?? ""))) {
+      // Django supplies its default HTML content type even for an empty 204.
+      const noContent = response.status === 204 && (response.data == null || response.data === "");
+      if (local && !noContent && /text\/html/i.test(String(response.headers["content-type"] ?? ""))) {
         session.resetSession();
         throw new Error("Invalid session response");
       }
